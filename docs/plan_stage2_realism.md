@@ -474,7 +474,40 @@ tolerances trace to a platform-level anomaly, NOT to the plant:
   wrist D-gains (the velocity channel is noise; the position state reads
   correctly).
 
-**True fix — local gz_ros2_control patch (no waiting for upstream):**
+**True fix (revised 2026-11-28) — in-plant servo; drop gz_ros2_control.**
+
+The platform bug lives in the one component whose read path the plant
+cannot reach. The real robot's 500 Hz servo is internal to the robot, so
+the plant takes the same shape: the JTC moves into the plant and
+gz_ros2_control is deleted entirely.
+
+1. **`plant_servo` node** (rclcpp, ~400 lines): hosts the SAME
+   FollowJointTrajectory action at
+   `/scaled_joint_trajectory_controller/follow_joint_trajectory`
+   (drop-in compatible — `example_move.py` and standard clients work
+   unchanged); spline interpolation → setpoints → **PID at 500 Hz** with
+   yaml gains reloadable at runtime (the tuning workflow becomes
+   yaml-edit + `ros2 param reload`); effort setpoints published on the
+   existing `/plant/actuator/<joint>/effort_override` gz topics (built
+   and validated in 2.3); `/joint_states` republished from the plugin's
+   positions (the twin's ground-truth contract preserved).
+2. **Plugin addition:** publish `/plant/actuator/<joint>/joint_position`
+   (already read every iteration — one topic, one line).
+3. **Delete gz_ros2_control:** remove its URDF plugin block, the
+   controller_manager spawners and the controllers yaml (replaced by the
+   servo config); the bridges stay.
+
+Gains: the ±π velocity garbage cannot reach the controller — we ARE the
+controller, and the feedback is our chosen source (differentiated
+positions or ω_m/N, never the limiter-saturated read); runtime-tunable
+gains; Octave co-validation of the servo PID against the actuator
+reference returns (the 1.3-era oracle); the actuator cascade, stiction,
+guards and fault hooks are untouched. Costs: re-implementing the JTC
+semantics (interpolation, goal/path tolerances, abort statuses —
+well-understood, ~400 lines); stock controller_manager tooling
+disappears (irrelevant for the twin).
+
+**Fallback — local gz_ros2_control patch (no waiting for upstream):**
 1. Source: ros-controls/gz_ros2_control tag 1.2.20 (a plain ament package).
 2. Patch the velocity read in `gz_system.cpp`: fill the velocity state
    interface from the ECM `JointVelocity` component (true value) instead
