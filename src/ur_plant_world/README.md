@@ -1,14 +1,78 @@
 # ur_plant_world
 
 Gazebo Harmonic worlds and gz-sim system plugins for the UR plant simulation
-(see `docs/plan_realistic_ur_plant.md` in the workspace root).
+(see `docs/plan_realistic_ur_plant.md` and `docs/plan_stage2_realism.md` in
+the workspace root).
 
-- `worlds/ur_plant_world.sdf` — pinned DART physics (1 ms step, RTF 1.0, 1000 Hz
-  update rate) — added in Stage 1.
-- `actuator_dynamics` — first-order motor lag, torque rate limit, saturation —
-  added in Stage 2.
-- `fault_injection` — mechanical/electrical faults with a ROS service — added in
-  Stage 2.
+## Worlds
 
-Environment hooks set `GZ_SIM_RESOURCE_PATH` (worlds) and `GZ_SIM_SYSTEM_PLUGIN_PATH`
-(plugin lib) when the workspace is sourced.
+- `worlds/ur_plant_world.sdf` — pinned DART physics (1 ms step, RTF 1.0,
+  1000 Hz update rate), ground plane + sun, plus the sensor systems the
+  plant description needs (`gz-sim-imu-system`, `gz-sim-forcetorque-system`).
+  Added in Stage 1.
+
+## Plugins
+
+- `actuator_dynamics` (`ur_plant_world::ActuatorDynamics`, lib
+  `ur_plant_world_actuator_dynamics`) — the L2 actuator cascade, ported from
+  the Octave reference in `octave/actuator/` (Stage 2, steps 2.1–2.3). Per
+  joint:
+
+  - PMSM d-q electrical stage — PI current loop with decoupling and a
+    one-sample compute delay, back-EMF, the V_dc/√3 voltage ceiling,
+  - inverter — dead-time offset in d-q, one shared 48 V bus with the 55 V
+    regen clamp (C56A),
+  - current measurement — midpoint-sampled average + 12-bit ADC + bias
+    (optional statistics-correct ripple injection),
+  - two-mass flexspline — rotor ODE plus the stiffening spring
+    k(φ) = k₀·φ + k₂·φ³, Gnad joint friction in physical Nm, a Stribeck
+    stiction stick regime, and NaN/non-finite guards.
+
+  The plugin sub-steps internally at 10 kHz and exchanges the resolved
+  joint torque with DART at the world's 1 kHz — DART owns the link side
+  (inertia, gravity, contacts). It is model-attached and declared after
+  `gz_ros2_control` in the URDF, so PreUpdate sees the freshest effort
+  command and overwrites `JointForceCmd` with the resolved torque.
+
+  Parameters come from the `actuator:` table in
+  `ur_plant_description/config/plant_config.yaml` (found via the ament
+  index); the URDF `<actuator_model>` element takes precedence over the
+  yaml `model:` field. `l1` (two-mass, no electrical stage) and `l0`
+  (passthrough) remain config fallbacks.
+
+  Gazebo topics (1 kHz, under `/plant/actuator/`, bridged to ROS by
+  `ur_plant_bringup/config/bridges.yaml`):
+
+  | Topic | Type | Content |
+  |---|---|---|
+  | `<joint>/motor_current` | Vector3d | x = i_d, y = i_q (measured: ADC + bias) |
+  | `<joint>/torque` | Vector3d | x = τ_em, y = τ_fs, z = resolved joint torque |
+  | `<joint>/windup` | Double | flexspline windup φ |
+  | `<joint>/motor_velocity` | Double | rotor speed ω_m |
+  | `<joint>/joint_position` | Double | joint-side position, ECM truth (true-fix T1) |
+  | `<joint>/joint_velocity` | Double | joint-side velocity, ECM truth (true-fix T1) |
+  | `bus_voltage` | Double | shared DC bus V_dc |
+  | `<joint>/effort_override` (sub) | Double | open-loop validation hook — joint-side Nm; NaN passes the JTC command through |
+
+- `fault_injection` — **planned, not yet implemented** (Stage 2, step 3):
+  mechanical/electrical faults (`gearbox_wear`, `joint_jam`, `brake_drag`,
+  `torque_derate`, `payload_misconfig`, `collision_push`, `voltage_sag`,
+  `joint_overheat`) injectable at runtime through a
+  `/plant/mechanical_faults` service (`SetFault.srv`, each fault carrying a
+  `severity` field). The voltage-sag and current-limit hooks it needs are
+  already config-exposed on the actuator.
+
+## True-fix status (in-plant servo)
+
+- **Done (T1, 2026-11-29):** the plugin publishes
+  `/plant/actuator/<joint>/joint_position` and `joint_velocity` at 1 kHz in
+  every actuator model — the feedback the in-plant `plant_servo` node will
+  consume. Verified live: 1000 Hz through the bridge, gz_ros2_control path
+  untouched at 500 Hz.
+- **Pending (T2+):** the `plant_servo` node itself and the gz_ros2_control
+  deletion — see the true-fix section of `docs/plan_stage2_realism.md`.
+
+## Environment hooks
+
+Sourcing the workspace prepends `GZ_SIM_RESOURCE_PATH` (the `worlds/`
+directory) and `GZ_SIM_SYSTEM_PLUGIN_PATH` (the plugin library directory).

@@ -122,6 +122,11 @@ actuator:
   # URDF velocity limit is 10.0 (the limiter's enforcement is unstable near
   # the real 180 deg/s limit; commanded-velocity realism comes from the JTC
   # splines and the actuator torque limits).
+  # Forward plan (true fix T4, see docs/plan_stage2_realism.md): once
+  # gz_ros2_control is gone, this partition is a MEASURED decision — remove
+  # the URDF damping and restore full Gnad pv, then watch tool accel +
+  # wrist positions over a few minutes; keep a minimal value only if the
+  # solver jitter still walks the joints.
   # NOTE on the per-joint `eps` (Coulomb smoothing width): the literature
   # value 1e-3 rad/s reproduces low-speed stick-slip hunting in the 1 kHz
   # discrete loop (a real phenomenon, amplified by the DART exchange); the

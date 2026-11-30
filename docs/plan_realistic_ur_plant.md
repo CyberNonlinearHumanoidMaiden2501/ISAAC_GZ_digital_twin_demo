@@ -288,7 +288,8 @@ config fallbacks in `plant_config.yaml`):
   URDF generated once from the upstream xacro, plant_config, payload model) → world
   (pinned SDF) → bringup (effort+PID controllers, launch file). Detailed design:
   [`plan_stage1_description.md`](plan_stage1_description.md).
-  Verify headless: `example_move.py` works, tracking error behaves like a
+  Verify headless: `example_move.py` (the official `ur_robot_driver` example
+  client) works, tracking error behaves like a
   real arm (finite settling, gravity-holding efforts on the lift joints), tune PID.
 - **Stage 2 (C++ realism):** actuator modeled and tested **in Octave first**
   (reference model in `octave/actuator/`), then ported to the world plugins

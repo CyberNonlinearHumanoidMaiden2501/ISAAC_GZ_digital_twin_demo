@@ -3,6 +3,8 @@
 > Status: Step 1 (Octave reference model) COMPLETE 2026-11-25; Step 2 planned
 > in sub-stages 2.1 plugin framework → 2.2 PMSM electrical/mechanical →
 > 2.3 electronics + state publishing → 2.4 JTC tuning; remaining steps TBD.
+> The 2.4 platform finding's true fix (in-plant `plant_servo` replacing
+> gz_ros2_control) is fully designed below — expanded 2026-11-28.
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
 > — finished 2026-10-31.
@@ -55,8 +57,10 @@
 
 ## Acceptance criteria (from the parent plan)
 
-- `example_move.py` completes without tolerance aborts — the Stage 1 abort was
-  partly torque-saturation-limited, so friction calibration is part of the fix,
+- `example_move.py` (the official `ur_robot_driver` example client — two
+  back-to-back two-point goals on the scaled JTC action) completes
+  without tolerance aborts — the Stage 1 abort was partly
+  torque-saturation-limited, so friction calibration is part of the fix,
   not just gain tuning.
 - Step responses look like a real servo: finite rise time, slight overshoot,
   ~50–200 ms settling at the 500 Hz loop.
@@ -376,6 +380,9 @@ step data (recorded as the refinement path).
   seeds: shoulder p=4000/i=400/d=50, elbow 3500/350/40, wrist_1/2
   800/50/10, wrist_3 500/30/5; `i_clamp` must stay below the vendor torque
   ratings.
+  (Superseded by the true fix, 2026-11-28: once `plant_servo` exists the
+  gains live in `plant_servo.yaml` and the tuning workflow becomes
+  yaml-edit + `ros2 param reload` — see the true-fix section below.)
 - NOT TUNED: the actuator params (`plant_config.yaml`) — they ARE the
   plant; changing them changes the thing being tuned. The one sanctioned
   exception: flexspline ζ (0.03, [E]) if the two-mass mode proves
@@ -413,8 +420,9 @@ step data (recorded as the refinement path).
    comments and this plan.
 
 **Recording.** The tuned gains replace the seeds in
-`ur_plant_controllers.yaml` with a comment noting the achieved metrics and
-the date; this plan's 2.4 gets the result note. If a joint's gains end up
+`plant_servo.yaml` (or `ur_plant_controllers.yaml` if the session still
+runs against the pre-fix stack) with a comment noting the achieved metrics
+and the date; this plan's 2.4 gets the result note. If a joint's gains end up
 far from the seeds (≥ 3×), record why — that discrepancy is plant
 information, not noise.
 
@@ -474,40 +482,290 @@ tolerances trace to a platform-level anomaly, NOT to the plant:
   wrist D-gains (the velocity channel is noise; the position state reads
   correctly).
 
-**True fix (revised 2026-11-28) — in-plant servo; drop gz_ros2_control.**
+#### True fix (revised 2026-11-28) — in-plant servo; drop gz_ros2_control
 
 The platform bug lives in the one component whose read path the plant
 cannot reach. The real robot's 500 Hz servo is internal to the robot, so
 the plant takes the same shape: the JTC moves into the plant and
-gz_ros2_control is deleted entirely.
+gz_ros2_control is deleted entirely. The three numbered items are the
+skeleton; the subsections below are the full design (expanded
+2026-11-28).
 
-1. **`plant_servo` node** (rclcpp, ~400 lines): hosts the SAME
-   FollowJointTrajectory action at
-   `/scaled_joint_trajectory_controller/follow_joint_trajectory`
-   (drop-in compatible — `example_move.py` and standard clients work
-   unchanged); spline interpolation → setpoints → **PID at 500 Hz** with
-   yaml gains reloadable at runtime (the tuning workflow becomes
-   yaml-edit + `ros2 param reload`); effort setpoints published on the
-   existing `/plant/actuator/<joint>/effort_override` gz topics (built
-   and validated in 2.3); `/joint_states` republished from the plugin's
-   positions (the twin's ground-truth contract preserved).
-2. **Plugin addition:** publish `/plant/actuator/<joint>/joint_position`
-   (already read every iteration — one topic, one line).
-3. **Delete gz_ros2_control:** remove its URDF plugin block, the
-   controller_manager spawners and the controllers yaml (replaced by the
-   servo config); the bridges stay.
+The full trajectory-execution path after the conversion — NOTHING on it
+touches gz_ros2_control, so the removal is permanent, covering trajectory
+execution and holding alike:
 
-Gains: the ±π velocity garbage cannot reach the controller — we ARE the
-controller, and the feedback is our chosen source (differentiated
-positions or ω_m/N, never the limiter-saturated read); runtime-tunable
-gains; Octave co-validation of the servo PID against the actuator
-reference returns (the 1.3-era oracle); the actuator cascade, stiction,
-guards and fault hooks are untouched. Costs: re-implementing the JTC
-semantics (interpolation, goal/path tolerances, abort statuses —
-well-understood, ~400 lines); stock controller_manager tooling
-disappears (irrelevant for the twin).
+    example_move.py / joint_step.py / test_gz.py / MoveIt
+        → plant_servo  (FollowJointTrajectory action, SAME name and type)
+        → spline interpolation → 500 Hz PID (yaml gains)
+        → /plant/actuator/<joint>/effort_override  (gz topics)
+        → actuator plugin (FOC + flexspline + friction)
+        → DART
 
-**Fallback — local gz_ros2_control patch (no waiting for upstream):**
+Role coverage — everything gz_ros2_control did is replaced, not just the
+holding loop:
+
+| gz_ros2_control role | Replacement |
+|---|---|
+| JTC (interpolation, tolerances, action) | `plant_servo` |
+| joint_state_broadcaster (`/joint_states`) | `plant_servo` republishes from the plugin's position topics |
+| hardware interface (read states / write effort) | the actuator plugin does this natively (ECM reads + resolved torque) |
+
+Compatibility note worth remembering: the action stays at the EXACT name
+`/scaled_joint_trajectory_controller/follow_joint_trajectory` — that name,
+not API similarity, is what makes the existing clients (`example_move.py`,
+`joint_step.py`, the bagging workflow) work with zero changes.
+
+##### 1. `plant_servo` node (rclcpp, ~400 lines, `ur_plant_bringup`)
+
+Placement: `src/ur_plant_bringup/src/plant_servo.cpp` + `config/plant_servo.yaml`.
+It replaces the controllers yaml and the controller_manager spawners that
+already live in that package, and sits next to its own config. New deps on
+`ur_plant_bringup`: rclcpp, control_msgs, sensor_msgs, gz-transport (the
+control path); `ur_plant_description` is already a dep (config lookup).
+
+Control loop:
+
+- 500 Hz timer on the **sim clock** (`use_sim_time: true`). The world pins
+  RTF 1.0, so sim time ≈ wall time; under load the loop slows WITH the
+  physics instead of fighting it. Never a wall timer — that would break
+  determinism the moment RTF drops below 1.
+- **Feedback (gz-transport, direct):** subscribe to the plugin's new
+  `/plant/actuator/<joint>/joint_position` and `joint_velocity` topics
+  (1 kHz, true ECM values — see item 2). This bypasses the ros_gz_bridge
+  on the control path (shortest loop, no bridge hop); the SAME topics are
+  bridged to ROS independently for the twin and for validation — the
+  control path and the twin path never share a queue.
+- **PID per joint at 500 Hz** (gains ported 1:1 from the current
+  scaled-JTC block; `ros2 param reload` re-reads them at runtime):
+
+      e  = q_des − q_j            (plugin position)
+      τ* = clamp( p·e + clamp(i·∫e dt, ±i_clamp) + d·(ω_des − ω_j), ±effort_limit )
+
+  D-term on the **joint velocity** (plugin `joint_velocity`), not the
+  error derivative — the ±π limiter garbage cannot exist on this path,
+  and there is no differentiation noise. `i_clamp` stays below the vendor
+  ratings; `effort_limit` comes from `plant_config.yaml`
+  `models.<ur_type>.effort_limits` (150/150/150/28/28/28 Nm on ur5e).
+- **Output:** publish the six effort setpoints on the existing
+  `/plant/actuator/<joint>/effort_override` gz topics at 500 Hz — at all
+  times, trajectory execution and holding alike (idle = hold the current
+  setpoint, like a real servo). The plugin's override-wins logic already
+  treats a non-NaN override as the command; the NaN passthrough stays for
+  the 2.3 open-loop A/B validation.
+- **Staleness guard:** if plugin feedback stops (no fresh
+  `joint_position` for > 100 ms), freeze the last effort and warn — the
+  safety state machine stays deferred; this only prevents driving blind.
+  The same freshness requirement gates goal acceptance: the servo does
+  not accept a goal until it has seen at least one fresh sample for all
+  six joints (the JTC-equivalent of waiting for initialized hardware).
+
+Drop-in action contract — the SAME
+`control_msgs/action/FollowJointTrajectory` at
+`/scaled_joint_trajectory_controller/follow_joint_trajectory`, the name
+every current client already uses: `joint_step.py`, the official
+`ur_robot_driver` example client `example_move.py`
+(`/opt/ros/jazzy/lib/ur_robot_driver/example_move.py` — sends two
+back-to-back two-point goals), the upstream `test_gz.py`, and MoveIt
+trajectory execution):
+
+- Goals must name all six joints (`allow_partial_joints_goal: false`
+  semantics) → else `INVALID_JOINTS` (-2); stale header stamp →
+  `OLD_HEADER_TIMESTAMP` (-3). **A zero/unset header stamp means "now"** —
+  all three clients send stamp 0, so a naive stamp comparison would
+  reject every goal (pin the exact rule against JTC 4.42.1 in T3).
+- **Single-point goals** (the `joint_step.py` tuning case): quintic
+  rest-to-rest from the current state over `time_from_start`, zero
+  boundary velocity/acceleration — the JTC default.
+- **Multi-point goals** (the `test_gz.py` and `example_move.py` case):
+  per-segment quintic with continuous position and velocity at the via
+  points; explicit `velocities` in a point are honored, otherwise
+  spline-derived. A newly accepted goal preempts the in-flight one (JTC
+  semantics — `example_move.py` sends its two goals back-to-back).
+- **Velocity clamp** to `plant_config.yaml` `velocity_limits` — the URDF
+  `velocity` attribute stays raised at 10.0 (the DART-limiter workaround),
+  so commanded-velocity realism comes from HERE, not the URDF.
+- **Tolerances:** per-joint goal/path tolerance and
+  `stopped_velocity_tolerance` from the yaml; abort with
+  `GOAL_TOLERANCE_VIOLATED` (-5 — the exact tuning signal `joint_step.py`
+  reports as the step response) or `PATH_TOLERANCE_VIOLATED` (-4);
+  `goal_time` supported. Cancel → hold the current setpoint. (Verify the
+  exact cancel-result code against the JTC 4.42.1 source during
+  implementation — clients don't depend on it, but mirror it.)
+- **Compatibility surfaces:** action feedback at 500 Hz;
+  `/scaled_joint_trajectory_controller/controller_state`
+  (`control_msgs/JointTrajectoryControllerState`) at 100 Hz, mirroring
+  the old `state_publish_rate` — the tuning bags and tooling read it.
+- Speed scaling is NOT re-implemented: the plant config already sets
+  `speed_scaling_interface_name: ""` (disabled).
+
+Ground-truth republish: `/joint_states` (`sensor_msgs/JointState`,
+reliable QoS) at 500 Hz — position + velocity from the plugin topics,
+effort from the plugin `/torque` z-component (the resolved joint torque),
+stamped with sim time. This preserves the twin's ground-truth contract
+verbatim (the standard JSB topic, 500 Hz, same fields).
+
+##### 2. Plugin additions (`ur_plant_world`, ~10 lines)
+
+- Publish `/plant/actuator/<joint>/joint_position` AND
+  `joint_velocity` (gz Double, 1 kHz) — both are already read from the
+  ECM every PreUpdate (the command pre-read in
+  `actuator_dynamics.cpp`); publishing is two lines per joint. Velocity
+  is published instead of differentiated in the servo: it is the true
+  ECM value and needs no filtering.
+- **Initial-pose reset:** gz_ros2_control's deleted URDF block is what
+  currently applies the `initial_value` joint positions at activation —
+  the arm starts at shoulder_lift −1.57 / wrist_1 −1.57 through it. The
+  plugin takes that over: on the first PreUpdate, set
+  `components::JointPositionReset` per joint from `plant_config.yaml`
+  `initial_positions`. (Checklist item: verify the reset actually lands;
+  if the reset component is consumed before the plugin's first iteration,
+  fall back to writing the `JointPosition` component.)
+- Bridges: add GZ_TO_ROS entries for `joint_position`/`joint_velocity`
+  (twin ground truth + validation; the servo's control path does not
+  use them).
+
+##### 3. Delete gz_ros2_control
+
+- **URDF:** remove the entire `<ros2_control>` block (the
+  `gz_ros2_control/GazeboSimSystem` hardware plugin and the six joints'
+  command/state interface lists). The `<gazebo>` actuator-plugin block
+  and the three sensor blocks stay.
+- **Launch:** remove the JSB spawner (+ its rviz delay handler) and the
+  two initial-joint-controller spawners; add the `plant_servo` Node with
+  `--params-file config/plant_servo.yaml`; replace the
+  `controllers_file` argument with `servo_config_file`. Keep `ur_type`,
+  `gazebo_gui`, `launch_rviz`; keep `activate_joint_controller`, mapped to
+  a servo parameter (accept goals on/off) so callers passing it don't
+  break.
+- **Config:** delete `config/ur_plant_controllers.yaml`; port its
+  scaled-JTC gains block verbatim into `plant_servo.yaml` (gains,
+  tolerances, rate, per-model effort/velocity limits).
+- **Keep:** the bridges (sensor + actuator entries unchanged), the URDF
+  sensor blocks, `robot_state_publisher`, tf, `bag_qos.yaml` (the servo
+  publishes `/joint_states` reliable, same as the JSB did).
+- **Cleanup targets:** the "declared after gz_ros2_control" comments in
+  the actuator plugin header and `ur_plant_world/README.md`; the
+  `bag_qos.yaml` note about the broadcaster remap; the l0 branch's
+  `JointForceCmd` read now sees zeros (nothing writes it) — keep the read
+  for A/B passthrough or drop it, decided at implementation time.
+
+##### Implementation order (every step leaves the plant working)
+
+- **T1 (additive):** plugin publishes `joint_position`/`joint_velocity`;
+  bridges entries. Gate: topics at 1 kHz, gz_ros2_control path untouched.
+  **Result (2026-11-29): PASSED** — all 12 gz topics live and bridge to ROS
+  at 1000 Hz (measured 999.9–1000.3 Hz); `/joint_states` holds at 500 Hz
+  with the full gz_ros2_control stack (controller_manager, JSB, scaled JTC)
+  untouched; start-pose values sane (shoulder_lift ≈ −1.59, wrist_1
+  ≈ −1.67 rad while holding). The plugin publishes in every actuator model
+  (l0/l1/l2) — the feedback path does not depend on the model.
+- **T2 (additive):** `plant_servo` node + config + launch entry, started
+  in `servo_mode: monitor` — full feedback path live, publishes to a
+  debug topic `/plant/servo/joint_states` (NOT `/joint_states` — the JSB
+  still owns it; two publishers on one topic would interleave streams and
+  defeat the cross-check), writes NaN overrides (passthrough). Gate: the
+  debug stream matches the JSB stream during a `joint_step.py` run;
+  `ros2 param reload` works; `controller_state` publishes; gz-transport
+  hop latency measured (see risks).
+- **T3 (the switch, one commit):** `servo_mode: active` + the
+  gz_ros2_control deletion (URDF block, spawners, controllers yaml) +
+  plugin initial-pose reset; the servo's ground-truth republish switches
+  from the T2 debug topic to `/joint_states`. Gate: `joint_step.py` on
+  all six joints (result codes 0 / -5 only), a `test_gz.py`-style 3-point
+  goal completes SUCCESSFUL, and the 2.3 open-loop `effort_override`
+  equivalence checks re-run clean.
+- **T4 (tuning + workaround review):** Octave co-validation first
+  (below), then the Gazebo tuning session via the reload workflow; record
+  the final gains in `plant_servo.yaml`. Roll back the CONTROLLER-side
+  workarounds (`stopped_velocity_tolerance` 3.2 → 0.2, restore wrist
+  D-gains). The engine-side wrist damping partition
+  (`<dynamics damping="0.5"/>` + plugin pv reduced by the same amount) is
+  a **measured decision after the conversion, not an assumption**: the
+  read garbage dies with gz_ros2_control by construction, and with no
+  velocity-command writer left (the holding excitation disappears) and
+  the limit already raised to 10, the physical limiter cycle should
+  rarely engage — so remove the damping and restore the plugin's pv to
+  the full Gnad values, then measure (tool accel + wrist positions over a
+  few minutes). Clean → keep it dropped; if the 250 Hz solver jitter on
+  the light wrists still walks the joints, keep a minimal value. Either
+  way it is a one-line config change (the partition was physics-neutral).
+  Stiction and the raised URDF velocity limit stay — stiction holds the
+  pose against the residual DART jitter on the light wrist inertias.
+- **T5 (cleanup):** comments/READMEs; remove dead launch arguments;
+  update 2.4's recording notes, the parent plan's topic contract
+  (`joint_position`/`joint_velocity`, `controller_state` now servo-owned)
+  and the `ur_plant_world` README.
+
+##### Octave co-validation — `octave/actuator/test_servo.m`
+
+Position-loop tuning in Octave was deliberately excluded from Step 1
+because the real 500 Hz JTC lived in the sim. With the servo now part of
+the plant, that exclusion dies: replicate the servo loop (500 Hz discrete
+PID + one-interval gz-transport hop + the plugin's 1 ms command cadence)
+against the existing reference chain (`foc_loop` → `inverter` → `pmsm` →
+`two_mass`), link side = the Step-1.3 integrated-test link model with a
+constant gravity load per joint. Check the 2.4 acceptance band (rise
+≤ 100 ms for 0.1 rad, overshoot ≤ 15 %, settling 50–200 ms, no sustained
+19.5/31 Hz content) BEFORE the Gazebo session — the C++ port is the same
+algorithm, so the Gazebo tuning becomes verification + fine-tuning, the
+same relationship 1.1–1.3 had with the plugin port.
+
+##### Why this over the patch (gains / costs / risks)
+
+- Gains: the ±π velocity garbage cannot reach the controller — we ARE the
+  controller, and the feedback is our chosen source (plugin ECM values,
+  never the limiter-saturated read); runtime-tunable gains; Octave
+  co-validation of the servo PID against the 1.3-era oracle; the actuator
+  cascade, stiction, guards and fault hooks are untouched.
+- Costs: re-implementing the JTC semantics (interpolation, tolerances,
+  abort statuses — well-understood, ~400 lines); stock controller_manager
+  tooling disappears (irrelevant for the twin; replaced by
+  `controller_state` + servo logging).
+- Risks: gz-transport hop latency/jitter on the control path — measure in
+  T2; the plugin already holds the last value between messages, and a
+  ~1 ms hop matches the real robot's 2 ms discrete loop. Action-semantics
+  drift vs JTC 4.42.1 — pin against the ros2_controllers source in T3;
+  `joint_step.py` and `test_gz.py` are the acceptance clients. Lost
+  controller_manager introspection (pal_statistics topics) — the tuning
+  bag schema changes slightly; re-record baseline bags in T3.
+
+##### Open items for the conversion
+
+Decisions taken in this review (recorded; adjust if a client contradicts):
+
+- **Drop the `forward_velocity_controller` / `forward_position_controller`**
+  — no current client uses them; the action covers the twin's needs.
+  Re-add as servo modes only if a client appears.
+- **Host the scaled action only** — the plain JTC name
+  `/joint_trajectory_controller/follow_joint_trajectory` is not hosted;
+  an alias is trivial to add if a tool needs it.
+- **`initial_joint_controller` launch argument stays declared as a no-op**
+  (the servo always starts in hold mode); existing callers keep working.
+- **Commanded-effort ROS topic:** the servo's effort setpoints ride the
+  gz `effort_override` topics only; a ROS republish for twin validation
+  is optional and not in the contract.
+
+Verification items to close during T2–T4 (each has a pointer above):
+
+- JTC cancel-result code value and zero-stamp header semantics — pin
+  against the JTC 4.42.1 source in T3.
+- `JointPositionReset` lands before the first physics step (fallback:
+  write the `JointPosition` component).
+- gz-transport hop latency/jitter on the control path — measured in T2.
+- Keep or drop the l0 `JointForceCmd` read (it sees zeros after the
+  deletion) — implementation-time.
+- Add the new topics (`joint_position`, `joint_velocity`,
+  `controller_state`) to `bag_qos.yaml` when T3 re-records the baseline
+  bags.
+- Wrist damping partition — measured decision in T4 (tool accel + wrist
+  positions), see above.
+
+#### Fallback — local gz_ros2_control patch (plan B, no waiting for upstream)
+
+Kept as the escape hatch if the true fix stalls on an unknown (e.g. action
+fidelity or gz-transport behavior) — T1/T2 are additive and remain
+compatible with this path:
 1. Source: ros-controls/gz_ros2_control tag 1.2.20 (a plain ament package).
 2. Patch the velocity read in `gz_system.cpp`: fill the velocity state
    interface from the ECM `JointVelocity` component (true value) instead
