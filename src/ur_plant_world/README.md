@@ -69,8 +69,13 @@ the workspace root).
   every actuator model — the feedback the in-plant `plant_servo` node will
   consume. Verified live: 1000 Hz through the bridge, gz_ros2_control path
   untouched at 500 Hz.
-- **Pending (T2+):** the `plant_servo` node itself and the gz_ros2_control
-  deletion — see the true-fix section of `docs/plan_stage2_realism.md`.
+- **Done (T2, 2026-11-30):** `plant_servo` (in `ur_plant_bringup`) runs in
+  monitor mode alongside gz_ros2_control — debug `/plant/servo/joint_states`
+  at 500 Hz (matches the JSB stream), `/plant/servo/controller_state` at
+  100 Hz, NaN effort passthrough. Gate-verified; hop latency mean 1.0 ms.
+- **Pending (T3+):** flip the servo to active mode, delete gz_ros2_control
+  (URDF block, spawners, controllers yaml), plugin initial-pose reset — see
+  the true-fix section of `docs/plan_stage2_realism.md`.
 
 ## Environment hooks
 

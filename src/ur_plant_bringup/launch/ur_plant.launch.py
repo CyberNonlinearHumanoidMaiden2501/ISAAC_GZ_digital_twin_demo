@@ -50,6 +50,11 @@ ARGUMENTS = [
         description="Absolute path to the Gazebo world file (pinned DART physics).",
     ),
     DeclareLaunchArgument(
+        "servo_config_file",
+        default_value=_real_share("ur_plant_bringup", "config", "plant_servo.yaml"),
+        description="Path to the in-plant servo (plant_servo) configuration.",
+    ),
+    DeclareLaunchArgument(
         "activate_joint_controller",
         default_value="true",
         description="Activate the joint trajectory controller on startup.",
@@ -180,6 +185,21 @@ def generate_launch_description():
         ],
     )
 
+    # In-plant servo (stage-2 true fix, T2): runs ALONGSIDE gz_ros2_control
+    # in monitor mode — feedback path + debug topics only, effort
+    # passthrough (NaN overrides); its action server and real topic names
+    # come with active mode in T3, after gz_ros2_control is deleted.
+    plant_servo_node = Node(
+        package="ur_plant_bringup",
+        executable="plant_servo",
+        name="plant_servo",
+        output="both",
+        parameters=[
+            {"use_sim_time": True},
+            LaunchConfiguration("servo_config_file"),
+        ],
+    )
+
     nodes = [
         robot_state_publisher,
         joint_state_broadcaster_spawner,
@@ -188,6 +208,7 @@ def generate_launch_description():
         initial_joint_controller_spawner_stopped,
         gz_sim,
         ros_gz_bridge_node,
+        plant_servo_node,
     ]
 
     return LaunchDescription(ARGUMENTS + nodes)

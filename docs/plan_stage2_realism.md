@@ -382,7 +382,8 @@ step data (recorded as the refinement path).
   ratings.
   (Superseded by the true fix, 2026-11-28: once `plant_servo` exists the
   gains live in `plant_servo.yaml` and the tuning workflow becomes
-  yaml-edit + `ros2 param reload` — see the true-fix section below.)
+  yaml-edit + `ros2 param load /plant_servo <config>` — see the true-fix
+  section below.)
 - NOT TUNED: the actuator params (`plant_config.yaml`) — they ARE the
   plant; changing them changes the thing being tuned. The one sanctioned
   exception: flexspline ζ (0.03, [E]) if the two-mass mode proves
@@ -537,7 +538,9 @@ Control loop:
   bridged to ROS independently for the twin and for validation — the
   control path and the twin path never share a queue.
 - **PID per joint at 500 Hz** (gains ported 1:1 from the current
-  scaled-JTC block; `ros2 param reload` re-reads them at runtime):
+  scaled-JTC block; the yaml is re-read at runtime — Jazzy has no
+  `ros2 param reload` subcommand, so the tuning workflow is
+  `ros2 param load /plant_servo <config>`):
 
       e  = q_des − q_j            (plugin position)
       τ* = clamp( p·e + clamp(i·∫e dt, ±i_clamp) + d·(ω_des − ω_j), ±effort_limit )
@@ -668,6 +671,20 @@ verbatim (the standard JSB topic, 500 Hz, same fields).
   debug stream matches the JSB stream during a `joint_step.py` run;
   `ros2 param reload` works; `controller_state` publishes; gz-transport
   hop latency measured (see risks).
+  **Result (2026-11-30): PASSED** — monitor mode: debug
+  `/plant/servo/joint_states` at 500 Hz matches the JSB stream (wrist_3
+  identical to 13 significant digits during a live `joint_step.py` run);
+  `/plant/servo/controller_state` at 100 Hz; gz hop measured mean
+  1.000 ms / max ~2.2 ms over 10k messages; the old stack untouched (the
+  JTC still answers `joint_step.py` with the known workaround-era abort).
+  Two design refinements recorded during implementation: (1) monitor mode
+  owns NOTHING under the real names — debug topics under `/plant/servo/`
+  and no action server (two servers on one action name would split
+  clients between them); active mode binds the real names in T3.
+  (2) Jazzy has no `ros2 param reload` subcommand — the tuning workflow is
+  `ros2 param load /plant_servo <config>` (verified: set→load→restored).
+  One bug found and fixed: the controller_state timer was 100 ms (10 Hz)
+  instead of 10 ms (100 Hz) — caught by the gate's rate check.
 - **T3 (the switch, one commit):** `servo_mode: active` + the
   gz_ros2_control deletion (URDF block, spawners, controllers yaml) +
   plugin initial-pose reset; the servo's ground-truth republish switches

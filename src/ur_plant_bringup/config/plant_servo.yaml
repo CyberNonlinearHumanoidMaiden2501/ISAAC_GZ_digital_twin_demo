@@ -1,0 +1,37 @@
+# plant_servo — the in-plant servo (stage-2 true fix). Replaces the
+# gz_ros2_control stack's scaled JTC + JSB. Tuned via yaml-edit +
+# `ros2 param reload /plant_servo` (gains are declared parameters).
+#
+# T2 (current): monitor mode — feedback path + debug topics live under
+# /plant/servo/, effort passthrough (NaN overrides); the gz_ros2_control
+# stack still owns the arm. Flip to active in T3 (after its deletion).
+plant_servo:
+  ros__parameters:
+    servo_mode: monitor          # monitor | active
+    update_rate: 500.0           # Hz, the real UR servo rate
+    controller_name: scaled_joint_trajectory_controller
+    ur_type: ur5e                # effort/velocity limits lookup in plant_config.yaml
+    staleness_timeout: 0.25      # s (wall clock; gz Double has no stamp)
+    stopped_velocity_tolerance: 0.2
+    goal_time: 0.0
+    joints: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint,
+             wrist_1_joint, wrist_2_joint, wrist_3_joint]
+    # [trajectory tolerance, goal tolerance], rad
+    constraints:
+      shoulder_pan_joint: [0.2, 0.1]
+      shoulder_lift_joint: [0.2, 0.1]
+      elbow_joint:         [0.2, 0.1]
+      wrist_1_joint:       [0.2, 0.1]
+      wrist_2_joint:       [0.2, 0.1]
+      wrist_3_joint:       [0.2, 0.1]
+    # [p, i, d, i_clamp] — ported from the scaled-JTC block of
+    # ur_plant_controllers.yaml (workaround-era values: wrist D mostly
+    # zeroed). The true-fix T4 session reviews these; i_clamp stays below
+    # the vendor torque ratings.
+    gains:
+      shoulder_pan_joint: [6000.0, 600.0, 1.0, 60.0]
+      shoulder_lift_joint: [10000.0, 1000.0, 1.0, 100.0]
+      elbow_joint:         [8000.0, 800.0, 1.0, 80.0]
+      wrist_1_joint:       [2000.0, 600.0, 0.0, 60.0]
+      wrist_2_joint:       [2000.0, 200.0, 5.0, 20.0]
+      wrist_3_joint:       [500.0, 50.0, 5.0, 5.0]
