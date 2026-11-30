@@ -7,6 +7,9 @@
 # All plant sensors are GZ_TO_ROS; nothing flows back to Gazebo in Stage 1.
 # Stage 2 adds the actuator state topics published by actuator_dynamics
 # (per joint: motor_current, torque, windup, motor_velocity; shared bus).
+# The true fix (T1) adds joint_position + joint_velocity per joint —
+# feedback for the in-plant servo, bridged here for the twin and for
+# validation.
 - ros_topic_name: "/clock"
   gz_topic_name: "/clock"
   ros_type_name: "rosgraph_msgs/msg/Clock"
@@ -55,6 +58,18 @@
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
+- ros_topic_name: "/plant/actuator/shoulder_pan_joint/joint_position"
+  gz_topic_name: "/plant/actuator/shoulder_pan_joint/joint_position"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/shoulder_pan_joint/joint_velocity"
+  gz_topic_name: "/plant/actuator/shoulder_pan_joint/joint_velocity"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
 - ros_topic_name: "/plant/actuator/shoulder_lift_joint/motor_current"
   gz_topic_name: "/plant/actuator/shoulder_lift_joint/motor_current"
   ros_type_name: "geometry_msgs/msg/Vector3"
@@ -75,6 +90,18 @@
 
 - ros_topic_name: "/plant/actuator/shoulder_lift_joint/motor_velocity"
   gz_topic_name: "/plant/actuator/shoulder_lift_joint/motor_velocity"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/shoulder_lift_joint/joint_position"
+  gz_topic_name: "/plant/actuator/shoulder_lift_joint/joint_position"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/shoulder_lift_joint/joint_velocity"
+  gz_topic_name: "/plant/actuator/shoulder_lift_joint/joint_velocity"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
@@ -103,6 +130,18 @@
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
+- ros_topic_name: "/plant/actuator/elbow_joint/joint_position"
+  gz_topic_name: "/plant/actuator/elbow_joint/joint_position"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/elbow_joint/joint_velocity"
+  gz_topic_name: "/plant/actuator/elbow_joint/joint_velocity"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
 - ros_topic_name: "/plant/actuator/wrist_1_joint/motor_current"
   gz_topic_name: "/plant/actuator/wrist_1_joint/motor_current"
   ros_type_name: "geometry_msgs/msg/Vector3"
@@ -123,6 +162,18 @@
 
 - ros_topic_name: "/plant/actuator/wrist_1_joint/motor_velocity"
   gz_topic_name: "/plant/actuator/wrist_1_joint/motor_velocity"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_1_joint/joint_position"
+  gz_topic_name: "/plant/actuator/wrist_1_joint/joint_position"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_1_joint/joint_velocity"
+  gz_topic_name: "/plant/actuator/wrist_1_joint/joint_velocity"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
@@ -151,6 +202,18 @@
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
+- ros_topic_name: "/plant/actuator/wrist_2_joint/joint_position"
+  gz_topic_name: "/plant/actuator/wrist_2_joint/joint_position"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_2_joint/joint_velocity"
+  gz_topic_name: "/plant/actuator/wrist_2_joint/joint_velocity"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
 - ros_topic_name: "/plant/actuator/wrist_3_joint/motor_current"
   gz_topic_name: "/plant/actuator/wrist_3_joint/motor_current"
   ros_type_name: "geometry_msgs/msg/Vector3"
@@ -171,6 +234,18 @@
 
 - ros_topic_name: "/plant/actuator/wrist_3_joint/motor_velocity"
   gz_topic_name: "/plant/actuator/wrist_3_joint/motor_velocity"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_3_joint/joint_position"
+  gz_topic_name: "/plant/actuator/wrist_3_joint/joint_position"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_3_joint/joint_velocity"
+  gz_topic_name: "/plant/actuator/wrist_3_joint/joint_velocity"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS

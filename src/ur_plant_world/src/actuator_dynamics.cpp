@@ -105,6 +105,10 @@ void ActuatorDynamics::Configure(const gz::sim::Entity &_entity,
     j.pubWindup = node_.Advertise<gz::msgs::Double>(base + "/windup");
     j.pubMotorVelocity =
         node_.Advertise<gz::msgs::Double>(base + "/motor_velocity");
+    j.pubJointPosition =
+        node_.Advertise<gz::msgs::Double>(base + "/joint_position");
+    j.pubJointVelocity =
+        node_.Advertise<gz::msgs::Double>(base + "/joint_velocity");
     node_.Subscribe(base + "/effort_override",
         &ActuatorDynamics::OnEffortOverride, this);
   }
@@ -222,6 +226,30 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
   const double simTime =
       std::chrono::duration<double>(_info.simTime).count();
   const bool logNow = simTime - lastLogSimTime_ >= logPeriod_;
+
+  // Publish the joint-side state (position + velocity) at the 1 kHz sim
+  // cadence in EVERY actuator model — the in-plant servo (plant_servo,
+  // stage-2 true fix) and the twin consume these as ground truth, so the
+  // feedback path must not depend on the actuator model.
+  for (auto &j : joints_)
+  {
+    double thJ = 0.0;
+    double wJ = 0.0;
+    const auto *pos =
+        _ecm.Component<gz::sim::components::JointPosition>(j.jointEntity);
+    const auto *vel =
+        _ecm.Component<gz::sim::components::JointVelocity>(j.jointEntity);
+    if (pos && !pos->Data().empty())
+      thJ = pos->Data()[0];
+    if (vel && !vel->Data().empty())
+      wJ = vel->Data()[0];
+    gz::msgs::Double pMsg;
+    pMsg.set_data(thJ);
+    j.pubJointPosition.Publish(pMsg);
+    gz::msgs::Double vMsg;
+    vMsg.set_data(wJ);
+    j.pubJointVelocity.Publish(vMsg);
+  }
 
   if (actuatorModel_ == "l0")
   {

@@ -61,11 +61,13 @@ struct JointActuator
   // --- linkage ---
   gz::sim::Entity jointEntity{gz::sim::kNullEntity};
   std::string name;
-  // --- publishers (2.3) ---
+  // --- publishers (2.3; joint state added for the true-fix T1) ---
   gz::transport::Node::Publisher pubCurrent;
   gz::transport::Node::Publisher pubTorque;
   gz::transport::Node::Publisher pubWindup;
   gz::transport::Node::Publisher pubMotorVelocity;
+  gz::transport::Node::Publisher pubJointPosition;  // joint-side state for
+  gz::transport::Node::Publisher pubJointVelocity;  // the in-plant servo
 };
 
 class ActuatorDynamics
