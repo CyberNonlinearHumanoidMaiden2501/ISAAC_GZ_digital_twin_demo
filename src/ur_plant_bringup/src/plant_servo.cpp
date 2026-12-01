@@ -118,6 +118,7 @@ public:
     }
     declare_parameter<std::string>("servo_mode", "monitor");
     declare_parameter<double>("update_rate", 500.0);
+    declare_parameter<bool>("accept_goals", true);
     declare_parameter<std::string>("controller_name",
                                    "scaled_joint_trajectory_controller");
     declare_parameter<std::string>("ur_type", "ur5e");
@@ -226,6 +227,7 @@ private:
   {
     servoMode_ = get_parameter("servo_mode").as_string();
     updateRate_ = get_parameter("update_rate").as_double();
+    acceptGoals_ = get_parameter("accept_goals").as_bool();
     controllerName_ = get_parameter("controller_name").as_string();
     urType_ = get_parameter("ur_type").as_string();
     stalenessTimeout_ = get_parameter("staleness_timeout").as_double();
@@ -351,6 +353,8 @@ private:
       const rclcpp_action::GoalUUID &,
       std::shared_ptr<const FollowJt::Goal> _goal)
   {
+    if (!acceptGoals_)
+      return rclcpp_action::GoalResponse::REJECT;  // activate_joint_controller=false
     const auto &traj = _goal->trajectory;
     if (traj.points.empty())
       return rclcpp_action::GoalResponse::REJECT;
@@ -715,6 +719,7 @@ private:
   std::string urType_{"ur5e"};
   double updateRate_{500.0};
   double stalenessTimeout_{0.25};
+  bool acceptGoals_{true};
   double stoppedVelTol_{0.2};
   double goalTime_{0.0};
   std::array<JointCfg, kNumJoints> cfg_{};

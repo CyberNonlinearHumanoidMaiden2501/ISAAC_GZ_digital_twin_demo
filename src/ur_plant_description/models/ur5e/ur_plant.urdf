@@ -240,54 +240,66 @@
     <child link="shoulder_link"/>
     <origin rpy="0 0 0" xyz="0 0 0.1625"/>
     <axis xyz="0 0 1"/>
-    <limit effort="150.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="10.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
+      <!-- engine-side damping: DART velocity-limiter stabilizer
+       (platform bug, see stage-2 plan); the actuator plugin's
+       viscous is reduced by the same amount -->
+    <dynamics damping="13.9"/>
   </joint>
   <joint name="shoulder_lift_joint" type="revolute">
     <parent link="shoulder_link"/>
     <child link="upper_arm_link"/>
     <origin rpy="1.570796327 0 0" xyz="0 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="150.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="10.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
+      <!-- engine-side damping: DART velocity-limiter stabilizer
+       (platform bug, see stage-2 plan); the actuator plugin's
+       viscous is reduced by the same amount -->
+    <dynamics damping="8.9"/>
   </joint>
   <joint name="elbow_joint" type="revolute">
     <parent link="upper_arm_link"/>
     <child link="forearm_link"/>
     <origin rpy="0 0 0" xyz="-0.425 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="150.0" lower="-3.141592653589793" upper="3.141592653589793" velocity="10.0"/>
+    <limit effort="300.0" lower="-3.141592653589793" upper="3.141592653589793" velocity="100.0"/>
+      <!-- engine-side damping: DART velocity-limiter stabilizer
+       (platform bug, see stage-2 plan); the actuator plugin's
+       viscous is reduced by the same amount -->
+    <dynamics damping="8.92"/>
   </joint>
   <joint name="wrist_1_joint" type="revolute">
     <parent link="forearm_link"/>
     <child link="wrist_1_link"/>
     <origin rpy="0 0 0" xyz="-0.3922 0 0.1333"/>
     <axis xyz="0 0 1"/>
-    <limit effort="28.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="10.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
-    <dynamics damping="0.5"/>
+    <dynamics damping="1.26"/>
   </joint>
   <joint name="wrist_2_joint" type="revolute">
     <parent link="wrist_1_link"/>
     <child link="wrist_2_link"/>
     <origin rpy="1.570796327 0 0" xyz="0 -0.0997 -2.044881182297852e-11"/>
     <axis xyz="0 0 1"/>
-    <limit effort="28.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="10.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
-    <dynamics damping="0.5"/>
+    <dynamics damping="1.59"/>
   </joint>
   <joint name="wrist_3_joint" type="revolute">
     <parent link="wrist_2_link"/>
     <child link="wrist_3_link"/>
     <origin rpy="1.570796326589793 3.141592653589793 3.141592653589793" xyz="0 0.0996 -2.042830148012698e-11"/>
     <axis xyz="0 0 1"/>
-    <limit effort="28.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="10.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
-    <dynamics damping="0.5"/>
+    <dynamics damping="1.39"/>
   </joint>
   <link name="ft_frame"/>
   <joint name="wrist_3_link-ft_frame" type="fixed">
@@ -322,122 +334,19 @@
     <parent link="flange"/>
     <child link="tool0"/>
   </joint>
-  <gazebo reference="world">
-  </gazebo>
-  <gazebo>
-    <plugin filename="gz_ros2_control-system" name="gz_ros2_control::GazeboSimROS2ControlPlugin">
-      <parameters>/home/phalanx/digital_twin/install/ur_plant_bringup/share/ur_plant_bringup/config/ur_plant_controllers.yaml</parameters>
-      <ros>
-        <namespace></namespace>
-      </ros>
-    </plugin>
-  </gazebo>
-  <!-- Plant actuator dynamics (Stage 2.2): model-attached and declared AFTER
-       gz_ros2_control, so this plugin's PreUpdate runs after the controller
-       wrote JointForceCmd — the interception order the actuator needs. -->
+  <!-- Plant actuator dynamics (Stage 2.2): model-attached; PreUpdate
+       overwrites JointForceCmd with the resolved actuator torque. -->
   <gazebo>
     <plugin filename="ur_plant_world_actuator_dynamics" name="ur_plant_world::ActuatorDynamics">
       <actuator_model>l2</actuator_model>
     </plugin>
   </gazebo>
-  <!-- Add URDF transmission elements (for ros_control) -->
-  <!--<xacro:ur_arm_transmission prefix="${prefix}" hw_interface="${transmission_hw_interface}" />-->
-  <!-- Placeholder for ros2_control transmission which don't yet exist -->
-  <ros2_control name="ur" type="system">
-    <hardware>
-      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
-    </hardware>
-    <joint name="shoulder_pan_joint">
-      <command_interface name="position"/>
-      <command_interface name="velocity"/>
-      <command_interface name="effort"/>
-      <state_interface name="position">
-        <!-- initial position for the mock system and simulation -->
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="velocity">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="effort">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-    </joint>
-    <joint name="shoulder_lift_joint">
-      <command_interface name="position"/>
-      <command_interface name="velocity"/>
-      <command_interface name="effort"/>
-      <state_interface name="position">
-        <!-- initial position for the mock system and simulation -->
-        <param name="initial_value">-1.57</param>
-      </state_interface>
-      <state_interface name="velocity">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="effort">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-    </joint>
-    <joint name="elbow_joint">
-      <command_interface name="position"/>
-      <command_interface name="velocity"/>
-      <command_interface name="effort"/>
-      <state_interface name="position">
-        <!-- initial position for the mock system and simulation -->
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="velocity">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="effort">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-    </joint>
-    <joint name="wrist_1_joint">
-      <command_interface name="position"/>
-      <command_interface name="velocity"/>
-      <command_interface name="effort"/>
-      <state_interface name="position">
-        <!-- initial position for the mock system and simulation -->
-        <param name="initial_value">-1.57</param>
-      </state_interface>
-      <state_interface name="velocity">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="effort">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-    </joint>
-    <joint name="wrist_2_joint">
-      <command_interface name="position"/>
-      <command_interface name="velocity"/>
-      <command_interface name="effort"/>
-      <state_interface name="position">
-        <!-- initial position for the mock system and simulation -->
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="velocity">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="effort">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-    </joint>
-    <joint name="wrist_3_joint">
-      <command_interface name="position"/>
-      <command_interface name="velocity"/>
-      <command_interface name="effort"/>
-      <state_interface name="position">
-        <!-- initial position for the mock system and simulation -->
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="velocity">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-      <state_interface name="effort">
-        <param name="initial_value">0.0</param>
-      </state_interface>
-    </joint>
-  </ros2_control>
+
+  <gazebo>
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+    </plugin>
+  </gazebo>
+
   <!-- === ur_plant additions: realistic sensors (see docs/plan_stage1_description.md) === -->
   <!-- TCP force-torque sensor. gz-sim F/T sensors live on joints; wrist_3_joint is
        the last revolute joint (fixed joints get lumped in URDF->SDF conversion).

@@ -2,12 +2,13 @@
 # gz_ros2_control stack's scaled JTC + JSB. Tuned via yaml-edit +
 # `ros2 param reload /plant_servo` (gains are declared parameters).
 #
-# T2 (current): monitor mode — feedback path + debug topics live under
-# /plant/servo/, effort passthrough (NaN overrides); the gz_ros2_control
-# stack still owns the arm. Flip to active in T3 (after its deletion).
+# monitor: feedback path + debug topics live under /plant/servo/, effort
+# passthrough (NaN overrides) — safe with no controller. active: the 500 Hz
+# PID drives the arm and the action server binds the real names.
 plant_servo:
   ros__parameters:
-    servo_mode: monitor          # monitor | active
+    servo_mode: active           # monitor | active
+    accept_goals: true           # launch maps activate_joint_controller here
     update_rate: 500.0           # Hz, the real UR servo rate
     controller_name: scaled_joint_trajectory_controller
     ur_type: ur5e                # effort/velocity limits lookup in plant_config.yaml

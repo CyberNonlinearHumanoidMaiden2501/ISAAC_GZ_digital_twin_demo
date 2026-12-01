@@ -1,10 +1,11 @@
 # QoS overrides for ros2 bag record — the default record QoS is sensor-data
 # (best-effort), which is INCOMPATIBLE with reliable publishers like the
-# joint-state broadcaster: without this file the bag silently records
-# nothing for it. NOTE: the broadcaster is remapped — the 500 Hz ground
-# truth lives on /joint_states (/plant/joint_states arrives with the
-# sensors stage). A reliable subscriber is compatible with both reliable
-# and best-effort publishers, so this covers the whole tuning topic set.
+# joint-state stream: without this file the bag silently records nothing
+# for it. The 500 Hz ground truth lives on /joint_states (published by the
+# in-plant plant_servo when started, or the joint_state_relay in open-loop
+# mode; gz_ros2_control's broadcaster is removed). A reliable subscriber is
+# compatible with both reliable and best-effort publishers, so this covers
+# the whole tuning topic set.
 /joint_states:
   reliability: reliable
   durability: volatile

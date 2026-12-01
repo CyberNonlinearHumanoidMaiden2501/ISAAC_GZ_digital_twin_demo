@@ -39,6 +39,11 @@ target_link_libraries(plant_servo
 install(TARGETS plant_servo
   DESTINATION lib/${PROJECT_NAME})
 
+# Joint-state relay for the open-loop observation mode (start_servo:=false).
+install(PROGRAMS
+  scripts/joint_state_relay.py
+  DESTINATION lib/${PROJECT_NAME})
+
 # Install project launch files
 install(
   DIRECTORY

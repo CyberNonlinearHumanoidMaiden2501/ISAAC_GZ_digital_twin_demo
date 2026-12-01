@@ -24,6 +24,11 @@
 #include <gz/common/Console.hh>
 #include <gz/msgs/double.pb.h>
 #include <gz/msgs/vector3d.pb.h>
+#include <gz/physics/FeaturePolicy.hh>
+#include <gz/physics/GetEntities.hh>
+#include <gz/physics/Joint.hh>
+#include <gz/physics/RequestEngine.hh>
+#include <gz/plugin/Loader.hh>
 #include <gz/plugin/Register.hh>
 #include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/Util.hh>
@@ -33,6 +38,8 @@
 #include <gz/sim/components/JointType.hh>
 #include <gz/sim/components/JointVelocity.hh>
 #include <gz/sim/components/Name.hh>
+#include <gz/sim/components/PhysicsEnginePlugin.hh>
+#include <gz/sim/components/World.hh>
 #include <sdf/Element.hh>
 #include <yaml-cpp/yaml.h>
 
@@ -92,6 +99,82 @@ void ActuatorDynamics::Configure(const gz::sim::Entity &_entity,
     return;
   }
 
+  // Physics-API state reads: the ECM joint-state components proved stale
+  // while the physics kept moving the model (observed 2026-12-01 — the GUI
+  // arm fell while the published positions stayed frozen), so read the
+  // ground truth from the physics engine itself, the source gz_ros2_control
+  // used. NOTE: loading the physics plugin again yields a NEW instance
+  // whose engine may not contain this world's models — if the lookup
+  // fails, the plugin falls back to the ECM reads (warning below).
+  {
+    const auto worldEntity =
+        _ecm.EntityByComponents(gz::sim::components::World());
+    const auto *plugName =
+        _ecm.Component<gz::sim::components::PhysicsEnginePlugin>(
+            worldEntity);
+    if (plugName && !plugName->Data().empty())
+    {
+      gz::plugin::Loader loader;
+      const auto pluginNames = loader.LoadLib(plugName->Data());
+      if (!pluginNames.empty())
+      {
+        const auto plugin = loader.Instantiate(*pluginNames.begin());
+        if (plugin)
+          physicsEngine_ =
+              gz::physics::RequestEngine<gz::physics::FeaturePolicy3d,
+                                         PhysicsFeatureList>::From(plugin);
+        if (physicsEngine_)
+        {
+          physicsWorld_ = physicsEngine_->GetWorld(std::size_t(0));
+          if (physicsWorld_)
+          {
+            const auto *nameComp =
+                _ecm.Component<gz::sim::components::Name>(_entity);
+            if (nameComp)
+              physicsModel_ = physicsWorld_->GetModel(nameComp->Data());
+          }
+        }
+      }
+    }
+    if (physicsModel_)
+    {
+      // The engine creates joints in SDF order; map our joints to physics
+      // indices through the plugin's parent <model> element.
+      const auto modelElem = _sdf->GetParent();
+      if (modelElem)
+      {
+        std::size_t physIdx = 0;
+        auto jointElem = modelElem->GetElement("joint");
+        while (jointElem)
+        {
+          const auto jname = jointElem->Get<std::string>("name", "");
+          if (jname.second)
+          {
+            for (auto &j : joints_)
+              if (j.name == jname.first)
+              {
+                j.physicsJoint = physicsModel_->GetJoint(physIdx);
+                break;
+              }
+          }
+          jointElem = jointElem->GetNextElement("joint");
+          ++physIdx;
+        }
+      }
+      std::size_t physJoints = 0;
+      for (const auto &j : joints_)
+        if (j.physicsJoint)
+          ++physJoints;
+      gzmsg << "ur_plant_world::ActuatorDynamics: physics API state reads — "
+            << physJoints << "/" << joints_.size() << " joints resolved\n";
+    }
+    else
+    {
+      gzwarn << "ur_plant_world::ActuatorDynamics: physics engine/model "
+                "unavailable — falling back to ECM joint-state reads\n";
+    }
+  }
+
   // State publishers + per-joint effort override subscriptions.
   pubBusVoltage_ =
       node_.Advertise<gz::msgs::Double>(std::string(kTopicPrefix) +
@@ -147,6 +230,7 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
   const double errR = act["id_err"]["R"].as<double>();
   const double errL = act["id_err"]["L"].as<double>();
   const double errKt = act["id_err"]["Kt"].as<double>();
+  const double iMax = act["i_max"] ? act["i_max"].as<double>() : 20.0;
 
   if (act["bus"])
   {
@@ -193,6 +277,8 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
     j.pvM = c["pv_m"].as<double>();
     j.pCM = c["pC_m"].as<double>();
     j.eps = c["eps"].as<double>();
+    j.iMax = iMax;
+    j.tauFsMax = act["tau_fs_max"][j.name].as<double>();
 
     // Derived values (as in the Octave reference).
     j.lambda = j.Kt / (1.5 * j.p);
@@ -235,14 +321,22 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
   {
     double thJ = 0.0;
     double wJ = 0.0;
-    const auto *pos =
-        _ecm.Component<gz::sim::components::JointPosition>(j.jointEntity);
-    const auto *vel =
-        _ecm.Component<gz::sim::components::JointVelocity>(j.jointEntity);
-    if (pos && !pos->Data().empty())
-      thJ = pos->Data()[0];
-    if (vel && !vel->Data().empty())
-      wJ = vel->Data()[0];
+    if (j.physicsJoint)
+    {
+      thJ = j.physicsJoint->GetPosition(0);
+      wJ = j.physicsJoint->GetVelocity(0);
+    }
+    else
+    {
+      const auto *pos =
+          _ecm.Component<gz::sim::components::JointPosition>(j.jointEntity);
+      const auto *vel =
+          _ecm.Component<gz::sim::components::JointVelocity>(j.jointEntity);
+      if (pos && !pos->Data().empty())
+        thJ = pos->Data()[0];
+      if (vel && !vel->Data().empty())
+        wJ = vel->Data()[0];
+    }
     gz::msgs::Double pMsg;
     pMsg.set_data(thJ);
     j.pubJointPosition.Publish(pMsg);
@@ -285,14 +379,22 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
       cmd[i] = j.effortOverride;
     thJ[i] = 0.0;
     wJ[i] = 0.0;
-    const auto *pos =
-        _ecm.Component<gz::sim::components::JointPosition>(j.jointEntity);
-    const auto *vel =
-        _ecm.Component<gz::sim::components::JointVelocity>(j.jointEntity);
-    if (pos && !pos->Data().empty())
-      thJ[i] = pos->Data()[0];
-    if (vel && !vel->Data().empty())
-      wJ[i] = vel->Data()[0];
+    if (j.physicsJoint)
+    {
+      thJ[i] = j.physicsJoint->GetPosition(0);
+      wJ[i] = j.physicsJoint->GetVelocity(0);
+    }
+    else
+    {
+      const auto *pos =
+          _ecm.Component<gz::sim::components::JointPosition>(j.jointEntity);
+      const auto *vel =
+          _ecm.Component<gz::sim::components::JointVelocity>(j.jointEntity);
+      if (pos && !pos->Data().empty())
+        thJ[i] = pos->Data()[0];
+      if (vel && !vel->Data().empty())
+        wJ[i] = vel->Data()[0];
+    }
     if (!j.rotorInit)
     {
       j.thM = j.N * thJ[i];
@@ -326,6 +428,12 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     const double phiC = std::clamp(phi, -0.5, 0.5);
     j.tauFs = j.k0 * phiC + j.k2 * phiC * phiC * phiC +
               j.d * std::clamp(phiDot, -50.0, 50.0);
+    // Flexspline yield clamp: the stiffening spring amplifies transient
+    // windup beyond what a strain-wave gear can transmit (observed during
+    // the open-loop fall: ~12 kNm on the wrists at ~0.04 rad of windup).
+    // A real gear yields at its momentary peak torque instead — clamp at
+    // the per-joint tau_fs_max (plant_config, [E] HD peak class).
+    j.tauFs = std::clamp(j.tauFs, -j.tauFsMax, j.tauFsMax);
     // Stribeck stiction with a proper stick regime: below the breakaway
     // velocity the friction BALANCES the spring torque up to the static
     // limit (otherwise the light wrist joints free-drift at rest — the
@@ -486,8 +594,11 @@ double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
   // Electrical + rotor ODE, one RK4 step.
   std::array<double, 4> x{j.id, j.iq, j.thM, j.wM};
   x = RK4Electrical(j, x, vd, vq, _thJ, _wJ, dt_);
-  j.id = std::clamp(x[0], -200.0, 200.0);
-  j.iq = std::clamp(x[1], -200.0, 200.0);
+  // Drive peak-current limit: the back-EMF of a free-spinning rotor far
+  // exceeds the bus, and the model has no diode-regen path — the real
+  // drive enforces its peak current instead of integrating i_q unbounded.
+  j.id = std::clamp(x[0], -j.iMax, j.iMax);
+  j.iq = std::clamp(x[1], -j.iMax, j.iMax);
   j.thM = x[2];
   j.wM = x[3];
   j.tauEm = 1.5 * j.p * j.lambda * j.iq;

@@ -92,6 +92,24 @@ models:
 # [L] Gnad 2026 table; flexspline k0 [E] pending Madsen figure extraction.
 actuator:
   model: l2                  # l2 full cascade / l1 two-mass / l0 passthrough
+  # Drive + gearbox protection limits (2026-12-01, [E]): during the open-loop
+  # free fall the motor side spins at N x joint speed — the back-EMF vastly
+  # exceeds the 48 V bus and, with no diode-regen path in the model, the
+  # current loop would integrate i_q unbounded; and the stiffening flexspline
+  # amplifies the transient windup to ~12 kNm on the wrists. Real drives
+  # enforce a peak current and real strain-wave gears yield at their
+  # momentary peak. i_max ~4x the ~5 A rated current (observed peak during
+  # commanded moves ~14 A); tau_fs_max ~2.5-3x the vendor joint ratings.
+  # The diode-regen conduction path (regen braking + bus energy) is
+  # recorded as an optional future feature in docs/plan_stage2_realism.md.
+  i_max: 20.0                # A, drive peak phase current (all joints)
+  tau_fs_max:                # Nm, flexspline yield clamp (joint side)
+    shoulder_pan_joint: 400.0
+    shoulder_lift_joint: 400.0
+    elbow_joint: 400.0
+    wrist_1_joint: 80.0
+    wrist_2_joint: 80.0
+    wrist_3_joint: 80.0
   fsw: 10000                 # [E] PWM frequency -> 10 kHz internal sub-steps
   wc: 3141.59                # [E] current-loop crossover, rad/s = 2*pi*500
   id_err: {R: 0.03, L: 0.08, Kt: 0.03}   # identification errors: belief = truth*(1+err)
@@ -149,24 +167,24 @@ actuator:
     shoulder_pan_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 8.58, pv: 13.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
+       pC: 8.58, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
     shoulder_lift_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 12.94, pv: 8.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
+       pC: 12.94, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
     elbow_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 9.56, pv: 8.92, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
+       pC: 9.56, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
     wrist_1_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.24, pv: 0.76, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
+       pC: 2.24, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
     wrist_2_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.08, pv: 1.09, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
+       pC: 2.08, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
     wrist_3_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.13, pv: 0.89, pv_m: 0.0, pC_m: 0.0, eps: 0.05}
+       pC: 2.13, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05}

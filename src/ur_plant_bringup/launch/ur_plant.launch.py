@@ -2,9 +2,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.conditions import IfCondition, UnlessCondition
-from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (
     IfElseSubstitution,
@@ -40,11 +39,6 @@ ARGUMENTS = [
         description="Path to the plant's committed URDF description file.",
     ),
     DeclareLaunchArgument(
-        "controllers_file",
-        default_value=_real_share("ur_plant_bringup", "config", "ur_plant_controllers.yaml"),
-        description="Path to the ros2_control controllers configuration.",
-    ),
-    DeclareLaunchArgument(
         "world_file",
         default_value=_real_share("ur_plant_world", "worlds", "ur_plant_world.sdf"),
         description="Absolute path to the Gazebo world file (pinned DART physics).",
@@ -55,15 +49,22 @@ ARGUMENTS = [
         description="Path to the in-plant servo (plant_servo) configuration.",
     ),
     DeclareLaunchArgument(
+        "start_servo",
+        default_value="true",
+        description="Start the in-plant servo node (the 500 Hz PID + "
+        "FollowJointTrajectory action). false = open-loop plant observation.",
+    ),
+    DeclareLaunchArgument(
         "activate_joint_controller",
         default_value="true",
-        description="Activate the joint trajectory controller on startup.",
+        description="Whether the in-plant servo accepts trajectory goals on startup.",
     ),
     DeclareLaunchArgument(
         "initial_joint_controller",
         default_value="scaled_joint_trajectory_controller",
         choices=["joint_trajectory_controller", "scaled_joint_trajectory_controller"],
-        description="Initially loaded robot controller.",
+        description="Kept for caller compatibility — a no-op since the "
+        "gz_ros2_control stack is removed (the in-plant servo replaces it).",
     ),
     DeclareLaunchArgument(
         "launch_rviz",
@@ -86,9 +87,7 @@ ARGUMENTS = [
 def generate_launch_description():
     ur_type = LaunchConfiguration("ur_type")
     description_file = LaunchConfiguration("description_file")
-    controllers_file = LaunchConfiguration("controllers_file")
     world_file = LaunchConfiguration("world_file")
-    initial_joint_controller = LaunchConfiguration("initial_joint_controller")
     rviz_config_file = LaunchConfiguration("rviz_config_file")
 
     # Read the committed URDF in Python so robot_description is a plain str
@@ -127,36 +126,9 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration("launch_rviz")),
     )
 
-    # The broadcaster publishes the clean joint states as /raw_joint_states
-    # (ground truth); the Stage 2 plant_sensors node republishes the noisy
-    # plant data. The remapping lives in the URDF's gz_ros2_control <ros>
-    # block — it must apply to the controller_manager process, which a
-    # spawner-side remapping cannot reach.
-    joint_state_broadcaster_spawner = Node(
-        package="controller_manager",
-        executable="spawner",
-        arguments=["joint_state_broadcaster", "--controller-manager", "/controller_manager"],
-    )
-
-    delay_rviz_after_joint_state_broadcaster_spawner = RegisterEventHandler(
-        event_handler=OnProcessExit(
-            target_action=joint_state_broadcaster_spawner,
-            on_exit=[rviz_node],
-        ),
-    )
-
-    initial_joint_controller_spawner_started = Node(
-        package="controller_manager",
-        executable="spawner",
-        arguments=[initial_joint_controller, "-c", "/controller_manager"],
-        condition=IfCondition(LaunchConfiguration("activate_joint_controller")),
-    )
-    initial_joint_controller_spawner_stopped = Node(
-        package="controller_manager",
-        executable="spawner",
-        arguments=[initial_joint_controller, "-c", "/controller_manager", "--stopped"],
-        condition=UnlessCondition(LaunchConfiguration("activate_joint_controller")),
-    )
+    # gz_ros2_control is removed: no controller_manager, no JSB spawner, no
+    # initial-joint-controller spawners. The in-plant plant_servo (optional,
+    # start_servo) replaces the action + PID + /joint_states republish.
 
     # Fixed spawn name "ur" is handled inside the robot_state_publisher
     # OpaqueFunction (realpath'd -file argument, see above).
@@ -185,10 +157,10 @@ def generate_launch_description():
         ],
     )
 
-    # In-plant servo (stage-2 true fix, T2): runs ALONGSIDE gz_ros2_control
-    # in monitor mode — feedback path + debug topics only, effort
-    # passthrough (NaN overrides); its action server and real topic names
-    # come with active mode in T3, after gz_ros2_control is deleted.
+    # In-plant servo (stage-2 true fix): gated by start_servo. Off =
+    # open-loop plant observation — nothing commands the joints, the
+    # actuator plugin is the only dynamic element. On = the 500 Hz PID,
+    # the FollowJointTrajectory action and /joint_states republish.
     plant_servo_node = Node(
         package="ur_plant_bringup",
         executable="plant_servo",
@@ -196,19 +168,31 @@ def generate_launch_description():
         output="both",
         parameters=[
             {"use_sim_time": True},
+            {"accept_goals": LaunchConfiguration("activate_joint_controller")},
             LaunchConfiguration("servo_config_file"),
         ],
+        condition=IfCondition(LaunchConfiguration("start_servo")),
+    )
+
+    # With the servo off nothing publishes /joint_states, so TF in RViz
+    # would freeze: relay the plugin's joint positions (pure passthrough,
+    # no control logic). The servo owns /joint_states when started.
+    joint_state_relay = Node(
+        package="ur_plant_bringup",
+        executable="joint_state_relay.py",
+        name="joint_state_relay",
+        output="both",
+        parameters=[{"use_sim_time": True}],
+        condition=UnlessCondition(LaunchConfiguration("start_servo")),
     )
 
     nodes = [
         robot_state_publisher,
-        joint_state_broadcaster_spawner,
-        delay_rviz_after_joint_state_broadcaster_spawner,
-        initial_joint_controller_spawner_started,
-        initial_joint_controller_spawner_stopped,
         gz_sim,
         ros_gz_bridge_node,
         plant_servo_node,
+        joint_state_relay,
+        rviz_node,
     ]
 
     return LaunchDescription(ARGUMENTS + nodes)

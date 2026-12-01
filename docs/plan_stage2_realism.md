@@ -763,6 +763,17 @@ Decisions taken in this review (recorded; adjust if a client contradicts):
   gz `effort_override` topics only; a ROS republish for twin validation
   is optional and not in the contract.
 
+Recorded optional feature (2026-12-01, not required for the twin):
+
+- **Diode-regen conduction path** — the drive model has no passive
+  regeneration: when the back-EMF exceeds the bus (a free-spinning rotor
+  during the open-loop fall, ~400 V vs the 48 V bus), the FOC voltage
+  saturates and the current is bounded by the `i_max` clamp instead of
+  flowing through the inverter's freewheeling diodes into the bus (regen
+  braking of the rotor + the 55 V clamp). Implementing the conduction
+  path would add regen braking and bus-energy realism; the current clamp
+  is the accepted stand-in.
+
 Verification items to close during T2–T4 (each has a pointer above):
 
 - JTC cancel-result code value and zero-stamp header semantics — pin

@@ -20,11 +20,33 @@
 #include <vector>
 
 #include <gz/msgs/double.pb.h>
+#include <gz/msgs/vector3d.pb.h>
+#include <gz/physics/FeaturePolicy.hh>
+#include <gz/physics/GetEntities.hh>
+#include <gz/physics/Joint.hh>
+#include <gz/physics/RequestEngine.hh>
 #include <gz/sim/System.hh>
 #include <gz/transport/Node.hh>
 
 namespace ur_plant_world
 {
+/// Physics-API feature set for reading joint state directly from the
+/// physics engine. The ECM joint-state components proved stale while the
+/// physics kept moving the model (observed 2026-12-01 — the GUI arm fell
+/// while the published positions stayed frozen), so the plugin reads the
+/// ground truth from the engine itself — the same source gz_ros2_control
+/// used. Falls back to the ECM reads when the engine lookup fails.
+using PhysicsFeatureList = gz::physics::FeatureList<
+    gz::physics::GetEntities, gz::physics::GetBasicJointState>;
+using PhysicsEnginePtr =
+    gz::physics::EnginePtr<gz::physics::FeaturePolicy3d, PhysicsFeatureList>;
+using PhysicsWorldPtr =
+    gz::physics::WorldPtr<gz::physics::FeaturePolicy3d, PhysicsFeatureList>;
+using PhysicsModelPtr =
+    gz::physics::ModelPtr<gz::physics::FeaturePolicy3d, PhysicsFeatureList>;
+using PhysicsJointPtr =
+    gz::physics::JointPtr<gz::physics::FeaturePolicy3d, PhysicsFeatureList>;
+
 /// The one DC bus shared by all six joint drives (octave inverter.m).
 struct BusState
 {
@@ -45,6 +67,8 @@ struct JointActuator
   // --- parameters (plant_config.yaml) ---
   double p{0}, R{0}, L{0}, Kt{0}, lambda{0}, N{101}, Jm{0};
   double k0{0}, k2{0}, d{0}, pC{0}, pv{0}, pvM{0}, pCM{0}, eps{1e-3};
+  double iMax{20.0};     // drive peak phase current, A [E]
+  double tauFsMax{400.0};  // flexspline yield clamp, Nm [E] HD peak class
   double Rhat{0}, Lhat{0}, Kthat{0}, lambdahat{0};   // controller belief
   double kp{0}, ki{0};                                // current-loop gains
   // --- state (motor side; the link side lives in DART) ---
@@ -61,6 +85,7 @@ struct JointActuator
   // --- linkage ---
   gz::sim::Entity jointEntity{gz::sim::kNullEntity};
   std::string name;
+  PhysicsJointPtr physicsJoint{nullptr};  // direct physics state reads
   // --- publishers (2.3; joint state added for the true-fix T1) ---
   gz::transport::Node::Publisher pubCurrent;
   gz::transport::Node::Publisher pubTorque;
@@ -123,6 +148,9 @@ private:
   int substeps_{10};     // 1 kHz world / 10 kHz internal
   double logPeriod_{1.0};
   double lastLogSimTime_{-1.0};
+  PhysicsEnginePtr physicsEngine_{nullptr};
+  PhysicsWorldPtr physicsWorld_{nullptr};
+  PhysicsModelPtr physicsModel_{nullptr};
   gz::transport::Node node_;
   gz::transport::Node::Publisher pubBusVoltage_;
   std::mt19937 rng_{1234};                 // ripple injection (sense model)
