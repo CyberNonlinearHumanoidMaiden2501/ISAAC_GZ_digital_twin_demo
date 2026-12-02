@@ -400,7 +400,9 @@ private:
     }
     plan_ = BuildPlan(_gh->get_goal()->trajectory);
     activeGoal_ = _gh;
-    _gh->execute();
+    // No _gh->execute() here: HandleGoal returns ACCEPT_AND_EXECUTE, so the
+    // handle is ALREADY in EXECUTING — an execute() call is an invalid
+    // transition ("EXECUTING with event EXECUTE") that kills the goal.
     RCLCPP_INFO(get_logger(), "goal accepted: %zu segment(s), %.1f s",
                 plan_->segments.size(), plan_->endTime);
   }

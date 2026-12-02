@@ -5,6 +5,9 @@
 > 2.3 electronics + state publishing → 2.4 JTC tuning; remaining steps TBD.
 > The 2.4 platform finding's true fix (in-plant `plant_servo` replacing
 > gz_ros2_control) is fully designed below — expanded 2026-11-28.
+> T3 is functionally complete (2026-12-02); the next work item is removing
+> DART's velocity-limit mechanism — see the session handoff
+> [`handoff_2026-12-02.md`](handoff_2026-12-02.md).
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
 > — finished 2026-10-31.
@@ -759,9 +762,10 @@ Decisions taken in this review (recorded; adjust if a client contradicts):
   an alias is trivial to add if a tool needs it.
 - **`initial_joint_controller` launch argument stays declared as a no-op**
   (the servo always starts in hold mode); existing callers keep working.
-- **Commanded-effort ROS topic:** the servo's effort setpoints ride the
-  gz `effort_override` topics only; a ROS republish for twin validation
-  is optional and not in the contract.
+- **Commanded-effort ROS topic:** bridged GZ_TO_ROS as
+  `/plant/actuator/<joint>/effort_command` (2026-12-01) — the servo's
+  PID output is visible to the twin for validation; the gz-side
+  `effort_override` topics remain the control path.
 
 Recorded optional feature (2026-12-01, not required for the twin):
 
@@ -773,6 +777,17 @@ Recorded optional feature (2026-12-01, not required for the twin):
   braking of the rotor + the 55 V clamp). Implementing the conduction
   path would add regen braking and bus-energy realism; the current clamp
   is the accepted stand-in.
+
+- **Remove DART's velocity-limit mechanism (decided 2026-12-02):** the
+  limiter's state clamp limit-cycles the light wrist joints (bang-bang
+  between the position limits at ~8.31 rad/s, zero transmitted wrench,
+  gain-immune — fully characterized in the handoff doc). Replace it with a
+  plugin-side force-based velocity limit (brake above v_max = the vendor
+  3.1416 rad/s, wrench-visible, physics-respecting) and neutralize the DART
+  clamp via the physics API's `SetJointVelocityLimitsFeature`. Full design:
+  [`handoff_2026-12-02.md`](handoff_2026-12-02.md) §6.B. This is also the
+  path to fixing the wrist-velocity read junk that currently blocks T4
+  tuning.
 
 Verification items to close during T2–T4 (each has a pointer above):
 

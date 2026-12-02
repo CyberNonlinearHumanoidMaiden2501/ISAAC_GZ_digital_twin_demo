@@ -30,9 +30,9 @@ plant_servo:
     # zeroed). The true-fix T4 session reviews these; i_clamp stays below
     # the vendor torque ratings.
     gains:
-      shoulder_pan_joint: [6000.0, 600.0, 1.0, 60.0]
-      shoulder_lift_joint: [10000.0, 1000.0, 1.0, 100.0]
-      elbow_joint:         [8000.0, 800.0, 1.0, 80.0]
-      wrist_1_joint:       [2000.0, 600.0, 0.0, 60.0]
-      wrist_2_joint:       [2000.0, 200.0, 5.0, 20.0]
-      wrist_3_joint:       [500.0, 50.0, 5.0, 5.0]
+      shoulder_pan_joint: [2000.0, 200.0, 0.0, 20.0]
+      shoulder_lift_joint: [4000.0, 400.0, 0.0, 40.0]
+      elbow_joint:         [3000.0, 300.0, 0.0, 30.0]
+      wrist_1_joint:       [1000.0, 100.0, 50.0, 10.0]
+      wrist_2_joint:       [20000.0, 0.0, 200.0, 0.0]
+      wrist_3_joint:       [500.0, 0.0, 0.0, 0.0]

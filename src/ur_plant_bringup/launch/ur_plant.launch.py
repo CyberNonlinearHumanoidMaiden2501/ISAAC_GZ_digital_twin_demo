@@ -191,7 +191,7 @@ def generate_launch_description():
         gz_sim,
         ros_gz_bridge_node,
         plant_servo_node,
-        joint_state_relay,
+        #joint_state_relay,
         rviz_node,
     ]
 

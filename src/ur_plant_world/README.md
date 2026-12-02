@@ -52,7 +52,7 @@ the workspace root).
   | `<joint>/joint_position` | Double | joint-side position, ECM truth (true-fix T1) |
   | `<joint>/joint_velocity` | Double | joint-side velocity, ECM truth (true-fix T1) |
   | `bus_voltage` | Double | shared DC bus V_dc |
-  | `<joint>/effort_override` (sub) | Double | open-loop validation hook — joint-side Nm; NaN passes the JTC command through |
+  | `<joint>/effort_override` (sub) | Double | commanded joint torque (servo PID) / open-loop hook — joint-side Nm; NaN = passthrough; bridged to ROS as `<joint>/effort_command` |
 
 - `fault_injection` — **planned, not yet implemented** (Stage 2, step 3):
   mechanical/electrical faults (`gearbox_wear`, `joint_jam`, `brake_drag`,

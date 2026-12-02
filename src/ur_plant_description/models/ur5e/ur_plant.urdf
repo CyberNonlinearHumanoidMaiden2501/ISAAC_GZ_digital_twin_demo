@@ -240,7 +240,7 @@
     <child link="shoulder_link"/>
     <origin rpy="0 0 0" xyz="0 0 0.1625"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -251,7 +251,7 @@
     <child link="upper_arm_link"/>
     <origin rpy="1.570796327 0 0" xyz="0 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -262,7 +262,7 @@
     <child link="forearm_link"/>
     <origin rpy="0 0 0" xyz="-0.425 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-3.141592653589793" upper="3.141592653589793" velocity="100.0"/>
+    <limit effort="300.0" lower="-3.141592653589793" upper="3.141592653589793" velocity="3.141592653589793"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -273,7 +273,7 @@
     <child link="wrist_1_link"/>
     <origin rpy="0 0 0" xyz="-0.3922 0 0.1333"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -284,7 +284,7 @@
     <child link="wrist_2_link"/>
     <origin rpy="1.570796327 0 0" xyz="0 -0.0997 -2.044881182297852e-11"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -295,7 +295,7 @@
     <child link="wrist_3_link"/>
     <origin rpy="1.570796326589793 3.141592653589793 3.141592653589793" xyz="0 0.0996 -2.042830148012698e-11"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="100.0"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -406,6 +406,81 @@
           <z><noise type="gaussian"><mean>0.0</mean><stddev>0.01</stddev><bias_mean>0.0</bias_mean><bias_stddev>0.01</bias_stddev><dynamic_bias_stddev>0.005</dynamic_bias_stddev><dynamic_bias_correlation_time>3600.0</dynamic_bias_correlation_time></noise></z>
         </linear_acceleration>
       </imu>
+    </sensor>
+  </gazebo>
+  <!-- Joint transmitted wrenches (2026-12-02): a clean force-torque sensor on
+       each of the six actuated joints — the total wrench through the joint
+       (actuator force, gravity, Coriolis, contacts, limit forces) as the
+       physics computes it. Same mechanism as the tcp_fts_sensor (the
+       world-level sensor system reads the live engine — the URDF
+       provide_feedback flag is dropped by the URDF->SDF conversion and the
+       plugin's physics-API wrench read comes from a fresh engine instance,
+       both dead ends). No noise — these are diagnostic ground truth.
+       torque.z = the joint-axis torque. -->
+  <gazebo reference="shoulder_pan_joint">
+    <sensor name="joint_wrench_shoulder_pan_joint" type="force_torque">
+      <always_on>true</always_on>
+      <update_rate>500</update_rate>
+      <topic>/model/ur/joint_wrench_shoulder_pan_joint</topic>
+      <force_torque>
+        <frame>child</frame>
+        <measure_direction>child_to_parent</measure_direction>
+      </force_torque>
+    </sensor>
+  </gazebo>
+  <gazebo reference="shoulder_lift_joint">
+    <sensor name="joint_wrench_shoulder_lift_joint" type="force_torque">
+      <always_on>true</always_on>
+      <update_rate>500</update_rate>
+      <topic>/model/ur/joint_wrench_shoulder_lift_joint</topic>
+      <force_torque>
+        <frame>child</frame>
+        <measure_direction>child_to_parent</measure_direction>
+      </force_torque>
+    </sensor>
+  </gazebo>
+  <gazebo reference="elbow_joint">
+    <sensor name="joint_wrench_elbow_joint" type="force_torque">
+      <always_on>true</always_on>
+      <update_rate>500</update_rate>
+      <topic>/model/ur/joint_wrench_elbow_joint</topic>
+      <force_torque>
+        <frame>child</frame>
+        <measure_direction>child_to_parent</measure_direction>
+      </force_torque>
+    </sensor>
+  </gazebo>
+  <gazebo reference="wrist_1_joint">
+    <sensor name="joint_wrench_wrist_1_joint" type="force_torque">
+      <always_on>true</always_on>
+      <update_rate>500</update_rate>
+      <topic>/model/ur/joint_wrench_wrist_1_joint</topic>
+      <force_torque>
+        <frame>child</frame>
+        <measure_direction>child_to_parent</measure_direction>
+      </force_torque>
+    </sensor>
+  </gazebo>
+  <gazebo reference="wrist_2_joint">
+    <sensor name="joint_wrench_wrist_2_joint" type="force_torque">
+      <always_on>true</always_on>
+      <update_rate>500</update_rate>
+      <topic>/model/ur/joint_wrench_wrist_2_joint</topic>
+      <force_torque>
+        <frame>child</frame>
+        <measure_direction>child_to_parent</measure_direction>
+      </force_torque>
+    </sensor>
+  </gazebo>
+  <gazebo reference="wrist_3_joint">
+    <sensor name="joint_wrench_wrist_3_joint" type="force_torque">
+      <always_on>true</always_on>
+      <update_rate>500</update_rate>
+      <topic>/model/ur/joint_wrench_wrist_3_joint</topic>
+      <force_torque>
+        <frame>child</frame>
+        <measure_direction>child_to_parent</measure_direction>
+      </force_torque>
     </sensor>
   </gazebo>
 </robot>

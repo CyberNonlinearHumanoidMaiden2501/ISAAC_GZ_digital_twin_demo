@@ -255,3 +255,91 @@
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
+
+# Commanded effort (the servo's PID output, published on the gz-side
+# effort_override topics that drive the actuator plugin). GZ_TO_ROS —
+# the bridge subscribes alongside the plugin; the control path itself
+# is unchanged (multicast). Named effort_command on the ROS side to
+# distinguish the command from the internal override hook.
+- ros_topic_name: "/plant/actuator/shoulder_pan_joint/effort_command"
+  gz_topic_name: "/plant/actuator/shoulder_pan_joint/effort_override"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/shoulder_lift_joint/effort_command"
+  gz_topic_name: "/plant/actuator/shoulder_lift_joint/effort_override"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/elbow_joint/effort_command"
+  gz_topic_name: "/plant/actuator/elbow_joint/effort_override"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_1_joint/effort_command"
+  gz_topic_name: "/plant/actuator/wrist_1_joint/effort_override"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_2_joint/effort_command"
+  gz_topic_name: "/plant/actuator/wrist_2_joint/effort_override"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_3_joint/effort_command"
+  gz_topic_name: "/plant/actuator/wrist_3_joint/effort_override"
+  ros_type_name: "std_msgs/msg/Float64"
+  gz_type_name: "gz.msgs.Double"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "gz_joint_states"
+  gz_topic_name: "/world/ur_plant/model/ur/joint_state"
+  ros_type_name: "sensor_msgs/msg/JointState"
+  gz_type_name: "gz.msgs.Model"
+  direction: GZ_TO_ROS
+
+# Total joint wrench per joint — clean force-torque sensors on the six
+# joints (same mechanism as the tcp_fts_sensor: the world-level sensor
+# system reads the live engine). Everything acting on the joint: actuator
+# force, gravity, Coriolis, contacts, limit forces. torque.z = joint-axis
+# torque.
+- ros_topic_name: "/plant/actuator/shoulder_pan_joint/transmitted_wrench"
+  gz_topic_name: "/model/ur/joint_wrench_shoulder_pan_joint"
+  ros_type_name: "geometry_msgs/msg/Wrench"
+  gz_type_name: "gz.msgs.Wrench"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/shoulder_lift_joint/transmitted_wrench"
+  gz_topic_name: "/model/ur/joint_wrench_shoulder_lift_joint"
+  ros_type_name: "geometry_msgs/msg/Wrench"
+  gz_type_name: "gz.msgs.Wrench"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/elbow_joint/transmitted_wrench"
+  gz_topic_name: "/model/ur/joint_wrench_elbow_joint"
+  ros_type_name: "geometry_msgs/msg/Wrench"
+  gz_type_name: "gz.msgs.Wrench"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_1_joint/transmitted_wrench"
+  gz_topic_name: "/model/ur/joint_wrench_wrist_1_joint"
+  ros_type_name: "geometry_msgs/msg/Wrench"
+  gz_type_name: "gz.msgs.Wrench"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_2_joint/transmitted_wrench"
+  gz_topic_name: "/model/ur/joint_wrench_wrist_2_joint"
+  ros_type_name: "geometry_msgs/msg/Wrench"
+  gz_type_name: "gz.msgs.Wrench"
+  direction: GZ_TO_ROS
+
+- ros_topic_name: "/plant/actuator/wrist_3_joint/transmitted_wrench"
+  gz_topic_name: "/model/ur/joint_wrench_wrist_3_joint"
+  ros_type_name: "geometry_msgs/msg/Wrench"
+  gz_type_name: "gz.msgs.Wrench"
+  direction: GZ_TO_ROS
