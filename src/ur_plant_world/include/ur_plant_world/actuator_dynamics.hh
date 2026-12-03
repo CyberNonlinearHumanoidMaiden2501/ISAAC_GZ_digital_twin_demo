@@ -21,31 +21,11 @@
 
 #include <gz/msgs/double.pb.h>
 #include <gz/msgs/vector3d.pb.h>
-#include <gz/physics/FeaturePolicy.hh>
-#include <gz/physics/GetEntities.hh>
-#include <gz/physics/Joint.hh>
-#include <gz/physics/RequestEngine.hh>
 #include <gz/sim/System.hh>
 #include <gz/transport/Node.hh>
 
 namespace ur_plant_world
 {
-/// Physics-API feature set for reading joint state directly from the
-/// physics engine. The ECM joint-state components proved stale while the
-/// physics kept moving the model (observed 2026-12-01 — the GUI arm fell
-/// while the published positions stayed frozen), so the plugin reads the
-/// ground truth from the engine itself — the same source gz_ros2_control
-/// used. Falls back to the ECM reads when the engine lookup fails.
-using PhysicsFeatureList = gz::physics::FeatureList<
-    gz::physics::GetEntities, gz::physics::GetBasicJointState>;
-using PhysicsEnginePtr =
-    gz::physics::EnginePtr<gz::physics::FeaturePolicy3d, PhysicsFeatureList>;
-using PhysicsWorldPtr =
-    gz::physics::WorldPtr<gz::physics::FeaturePolicy3d, PhysicsFeatureList>;
-using PhysicsModelPtr =
-    gz::physics::ModelPtr<gz::physics::FeaturePolicy3d, PhysicsFeatureList>;
-using PhysicsJointPtr =
-    gz::physics::JointPtr<gz::physics::FeaturePolicy3d, PhysicsFeatureList>;
 
 /// The one DC bus shared by all six joint drives (octave inverter.m).
 struct BusState
@@ -69,6 +49,10 @@ struct JointActuator
   double k0{0}, k2{0}, d{0}, pC{0}, pv{0}, pvM{0}, pCM{0}, eps{1e-3};
   double iMax{20.0};     // drive peak phase current, A [E]
   double tauFsMax{400.0};  // flexspline yield clamp, Nm [E] HD peak class
+  double vMax{3.1416};   // vendor velocity limit, rad/s joint side (T6.3)
+  double wmMax{317.0};   // N * vMax — rotor derating threshold (derived)
+  double kvM{0.01};      // motor-side overspeed brake gain, Nm per rad/s (T6.3)
+  double brakeMaxM{1.0}; // motor-side brake torque clamp, Nm (T6.3)
   double Rhat{0}, Lhat{0}, Kthat{0}, lambdahat{0};   // controller belief
   double kp{0}, ki{0};                                // current-loop gains
   // --- state (motor side; the link side lives in DART) ---
@@ -76,16 +60,27 @@ struct JointActuator
   double thM{0}, wM{0};        // rotor angle / velocity
   double intD{0}, intQ{0};     // PI integrators
   double vdPrev{0}, vqPrev{0}; // one-sample computation delay
+  double tauFsFilt{0};         // Maxwell spring-force state, Nm (T6.3)
+  double tauFsG{0.0032};       // spring relaxation time, s (T6.3)
   bool rotorInit{false};
   // --- observed / published ---
   double tauEm{0}, tauFs{0}, tauJ{0};
   double idMeasured{0}, iqMeasured{0};
+  // --- joint-side observation (1 kHz) ---
+  // Velocity is DIFFERENTIATED from the ECM position, never read from the
+  // ECM JointVelocity: DART's velocity limiter saturates that component at
+  // the URDF velocity limit on the light wrist joints (±pi junk on a
+  // physically still joint — stage-2 plan T6, 2026-12-03).
+  double thJObs{0};
+  double wJObs{0};
+  double thJPrev{0};
+  bool thJInit{false};
   // --- direct effort override (gz topic; NaN = use the JTC command) ---
   double effortOverride{std::numeric_limits<double>::quiet_NaN()};
   // --- linkage ---
   gz::sim::Entity jointEntity{gz::sim::kNullEntity};
   std::string name;
-  PhysicsJointPtr physicsJoint{nullptr};  // direct physics state reads
+  std::string model;  // per-joint actuator model override ("" = global)
   // --- publishers (2.3; joint state added for the true-fix T1) ---
   gz::transport::Node::Publisher pubCurrent;
   gz::transport::Node::Publisher pubTorque;
@@ -126,14 +121,16 @@ private:
   double StepJoint(JointActuator &_j, double _tauJCmd, double _thJ,
                    double _wJ, BusState &_bus);
 
-  /// One RK4 step of the electrical + rotor ODE (l2).
-  static std::array<double, 4> RK4Electrical(const JointActuator &_j,
-      const std::array<double, 4> &_x, double _vd, double _vq,
+  /// One RK4 step of the electrical + rotor ODE (l2). State order:
+  /// [id, iq, thM, wM, tauFsFilt].
+  static std::array<double, 5> RK4Electrical(const JointActuator &_j,
+      const std::array<double, 5> &_x, double _vd, double _vq,
       double _thJ, double _wJ, double _dt);
 
-  /// One RK4 step of the rotor + flexspline ODE only (l1).
-  static std::array<double, 2> RK4Mechanical(const JointActuator &_j,
-      const std::array<double, 2> &_x, double _tauEm,
+  /// One RK4 step of the rotor + flexspline ODE only (l1). State order:
+  /// [thM, wM, tauFsFilt].
+  static std::array<double, 3> RK4Mechanical(const JointActuator &_j,
+      const std::array<double, 3> &_x, double _tauEm,
       double _thJ, double _wJ, double _dt);
 
   std::vector<JointActuator> joints_;
@@ -141,6 +138,8 @@ private:
   SenseConfig sense_;
   double stictionRatio_{1.3};   // static friction = ratio * Coulomb [E]
   double stictionVs_{0.01};     // Stribeck velocity, rad/s [E]
+  double velAlpha_{0.5};        // EMA alpha for the differentiated velocity
+  double derateBand_{31.4};     // rotor derating band, rad/s motor side (T6.3)
   std::string actuatorModel_{"l2"};
   bool sdfModelSet_{false};   // SDF/URDF <actuator_model> wins over the yaml
   double wc_{2.0 * 3.14159265358979323846 * 500.0};  // rad/s (2*pi*500)
@@ -148,9 +147,6 @@ private:
   int substeps_{10};     // 1 kHz world / 10 kHz internal
   double logPeriod_{1.0};
   double lastLogSimTime_{-1.0};
-  PhysicsEnginePtr physicsEngine_{nullptr};
-  PhysicsWorldPtr physicsWorld_{nullptr};
-  PhysicsModelPtr physicsModel_{nullptr};
   gz::transport::Node node_;
   gz::transport::Node::Publisher pubBusVoltage_;
   std::mt19937 rng_{1234};                 // ripple injection (sense model)

@@ -130,7 +130,9 @@ workspace `install/setup.bash` currently chains their env hooks.
   `models/<ur_type>/ur_plant.urdf`, then hand-edited:
   - per-joint `<dynamics damping/friction>` → viscous + Coulomb values from
     `plant_config.yaml`,
-  - `initial_value` params from `initial_positions`,
+  - ~~`initial_value` params from `initial_positions`~~ — removed with the
+    gz_ros2_control block in the true fix; the plant starts at the all-zero
+    pose by design (2026-12-02, see plan_stage2_realism.md),
   - three `<gazebo>` sensor blocks:
     - **force_torque sensor on `wrist_3_joint`** — per-axis `<noise type="gaussian">`
       (stddev, bias_mean, bias_stddev, dynamic bias), 500 Hz, saturated at the vendor

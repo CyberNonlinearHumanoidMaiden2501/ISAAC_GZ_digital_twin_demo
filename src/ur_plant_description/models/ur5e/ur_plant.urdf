@@ -240,8 +240,19 @@
     <child link="shoulder_link"/>
     <origin rpy="0 0 0" xyz="0 0 0.1625"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
-      <!-- engine-side damping: DART velocity-limiter stabilizer
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="1000000.0"/>
+      <!-- velocity 1000000.0 (unreachable) on ALL joints: DART's
+       velocity limiter is a latching relay on the light wrist joints —
+       once engaged it mutates the joint STATE (position integrates the
+       clamped velocity, no force shows in the wrench) and sustains
+       itself at whatever the limit value is (observed: phantom steps of
+       exactly +-limit*dt in the ECM position at ~500 Hz, limits pi and
+       10 both latched). A limit no real transient can reach (the
+       excitation kicks are bounded by the plugin's +-80 Nm flexspline
+       clamp ~ 16 rad/s per step) keeps the relay from ever engaging
+       (T6.2, stage-2 plan); the plugin-side force brake (T6.3) will own
+       the vendor-limit realism.
+       engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
     <dynamics damping="13.9"/>
@@ -251,7 +262,7 @@
     <child link="upper_arm_link"/>
     <origin rpy="1.570796327 0 0" xyz="0 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="1000000.0"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -262,7 +273,7 @@
     <child link="forearm_link"/>
     <origin rpy="0 0 0" xyz="-0.425 0 0"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-3.141592653589793" upper="3.141592653589793" velocity="3.141592653589793"/>
+    <limit effort="300.0" lower="-3.141592653589793" upper="3.141592653589793" velocity="1000000.0"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -273,7 +284,7 @@
     <child link="wrist_1_link"/>
     <origin rpy="0 0 0" xyz="-0.3922 0 0.1333"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="1000000.0"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -284,7 +295,7 @@
     <child link="wrist_2_link"/>
     <origin rpy="1.570796327 0 0" xyz="0 -0.0997 -2.044881182297852e-11"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="1000000.0"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
@@ -295,7 +306,7 @@
     <child link="wrist_3_link"/>
     <origin rpy="1.570796326589793 3.141592653589793 3.141592653589793" xyz="0 0.0996 -2.042830148012698e-11"/>
     <axis xyz="0 0 1"/>
-    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="3.141592653589793"/>
+    <limit effort="300.0" lower="-6.283185307179586" upper="6.283185307179586" velocity="1000000.0"/>
       <!-- engine-side damping: DART velocity-limiter stabilizer
        (platform bug, see stage-2 plan); the actuator plugin's
        viscous is reduced by the same amount -->
