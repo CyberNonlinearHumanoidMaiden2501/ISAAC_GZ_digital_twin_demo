@@ -141,38 +141,33 @@ actuator:
   # light wrists; see docs/plan_stage2_realism.md (wrist-velocity
   # attribution).
   vel_alpha: 0.5
-  # Speed enforcement (T6.3, 2026-12-03) — the real UR drive enforces the
-  # vendor velocity limit through torque; the model now does the same,
-  # both mechanisms MOTOR-side (motor torques are ~1/100 of joint torques):
-  #  - derating: i_q* scales to zero once the rotor passes N * v_max
-  #    (the back-EMF has outrun the bus — no torque available), over
-  #    derate_band rad/s (motor side)
-  #  - overspeed brake: linear damping on the ROTOR above N * v_max
-  #    (k_vm gain, brake_max_m clamp). The rotor state is plugin-internal
-  #    — no lag, no relay instability. A joint-side brake was tried first
-  #    (2026-12-03) and NaN'd DART during the spawn settle: the hard knee
-  #    acting on the lagged velocity ratcheted the light link.
+  # Speed enforcement (T6.3, final form 2026-12-06) — the real UR drive
+  # enforces the vendor velocity limit through torque; the model does the
+  # same on the L2 joints (the three wrists run model: l0 and are covered
+  # by the servo spline clamp instead):
+  #  - overspeed switch: once |w_m| passes N * v_max, the drive stops
+  #    pushing q-current (i_q* -> 0), redirects the reference to the
+  #    d-axis (i_d* = old i_q* — field weakening), and applies a constant
+  #    joint-side brake torque brake_max_m * N (~101 Nm) in the resolved
+  #    stage. (An earlier proportional rotor-side brake and a
+  #    reference-scaling derating were superseded — they could not stop
+  #    DART-driven link overspeed on the wrists. k_vm/derate_band remain
+  #    in the config but are unused by the switch-style logic.)
   #  - flexspline SPRING torque bandwidth: first-order lag at
-  #    fs_bandwidth Hz on the k0*phi + k2*phi^3 force only (the d*phiDot
+  #    fs_bandwidth Hz on the k0*phi + k2*phi^3 force (the d*phiDot
   #    damping stays unfiltered — a passive viscoelastic arrangement).
-  #    The gear cannot transmit ~500 Hz torque alternation; without it
-  #    the saturated spring sustains a relay hunting cycle on the light
-  #    links (v = tau_fs_max / viscous ≈ 43 rad/s).
-  speed_limit: {k_vm: 0.01, brake_max_m: 1.0, derate_band: 31.4,
+  #    Kept dormant at 500 Hz (effectively stiff); a lower corner slowed
+  #    the wrist relay without shrinking it and destabilized the modes.
+  speed_limit: {k_vm: 0.01, brake_max_m: 1.0, derate_band: 14.0,
                 fs_bandwidth: 500.0}
-  # NOTE on the wrist pv values and the URDF: the three wrist joints carry
-  # engine-side damping (<dynamics damping="0.5"/>) as a stabilizer against
-  # DART's velocity-limiter limit cycle (platform bug — see the stage-2
-  # plan's platform finding), and the plugin's pv is reduced by the same
-  # amount so the TOTAL viscous friction still equals the Gnad table. The
-  # URDF velocity limit is 10.0 (the limiter's enforcement is unstable near
-  # the real 180 deg/s limit; commanded-velocity realism comes from the JTC
-  # splines and the actuator torque limits).
-  # Forward plan (true fix T4, see docs/plan_stage2_realism.md): once
-  # gz_ros2_control is gone, this partition is a MEASURED decision — remove
-  # the URDF damping and restore full Gnad pv, then watch tool accel +
-  # wrist positions over a few minutes; keep a minimal value only if the
-  # solver jitter still walks the joints.
+  # NOTE (2026-12-06) on the joint viscous split: J1-3 take their viscous
+  # from the plugin pv (the URDF <dynamics> is commented out for those
+  # joints); the three wrists run model: l0 (no plugin friction), so their
+  # viscous is the full-Gnad URDF <dynamics damping> (1.26/1.59/1.39) —
+  # the DART-side damping the l0 passthrough joints need. URDF velocity
+  # limits: 1e6 on J1-3 (DART's velocity limiter is a latching relay —
+  # unreachable there; see the stage-2 plan's T6 record), vendor 3.14 on
+  # the l0 wrists (with full damping they never reach it).
   # NOTE on the per-joint `eps` (Coulomb smoothing width): the literature
   # value 1e-3 rad/s reproduces low-speed stick-slip hunting in the 1 kHz
   # discrete loop (a real phenomenon, amplified by the DART exchange); the
@@ -195,35 +190,37 @@ actuator:
     shoulder_pan_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 8.58, pv: 13.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 8.58, pv: 13.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
     shoulder_lift_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 12.94, pv: 8.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 12.94, pv: 8.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
     elbow_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 9.56, pv: 8.92, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 9.56, pv: 8.92, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
     wrist_1_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.24, pv: 1.26, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 2.24, pv: 1.26, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0, model: l0}
     wrist_2_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.08, pv: 1.59, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 2.08, pv: 1.59, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0, model: l0}
     wrist_3_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.13, pv: 1.39, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416,
+       pC: 2.13, pv: 1.39, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0,
        model: l0}
-      # wrist_3 model: l0 — per-joint override (T6.3, 2026-12-03): the
-      # light wrist_3 link sustains a flexspline-yield relay hunting
-      # cycle under the full L2 model (v = tau_fs_max / viscous ≈ 43
-      # rad/s; the suppression attempts — joint-side brake, torque
+      # The three wrist joints run model: l0 — per-joint override
+      # (T6, 2026-12-03/06): the light wrist links sustain a
+      # flexspline-yield relay hunting cycle under the full L2 model
+      # (v = tau_fs_max / viscous ≈ 43 rad/s), and the drive-side
+      # overspeed protections cannot stop DART-driven link overspeed on
+      # these joints (the suppression attempts — joint-side brake, torque
       # filters, Maxwell spring — each failed or destabilized the plant).
       # l0 = Stage-1-style passthrough: no flexspline, no friction, no
-      # rotor — the servo drives the DART joint directly (URDF damping
-      # applies). Trade-off: wrist_3 loses the Stage-2 actuator realism
-      # (friction/windup/fault signatures); its speed limiting follows
-      # the servo spline clamp. See the stage-2 plan's T6 record.
+      # rotor — the servo drives the DART joint directly (the URDF
+      # damping applies). Trade-off: the wrists lose the Stage-2 actuator
+      # realism (friction/windup/fault signatures); their speed limiting
+      # follows the servo spline clamp. See the stage-2 plan's T6 record.

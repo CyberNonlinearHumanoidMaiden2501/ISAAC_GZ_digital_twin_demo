@@ -64,7 +64,7 @@ struct JointActuator
   double tauFsG{0.0032};       // spring relaxation time, s (T6.3)
   bool rotorInit{false};
   // --- observed / published ---
-  double tauEm{0}, tauFs{0}, tauJ{0};
+  double tauEm{0}, tauFs{0}, tauBrake{0}, tauJ{0};
   double idMeasured{0}, iqMeasured{0};
   // --- joint-side observation (1 kHz) ---
   // Velocity is DIFFERENTIATED from the ECM position, never read from the

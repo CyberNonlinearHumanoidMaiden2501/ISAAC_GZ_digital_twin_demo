@@ -25,14 +25,15 @@ plant_servo:
       wrist_1_joint:       [0.2, 0.1]
       wrist_2_joint:       [0.2, 0.1]
       wrist_3_joint:       [0.2, 0.1]
-    # [p, i, d, i_clamp] — ported from the scaled-JTC block of
-    # ur_plant_controllers.yaml (workaround-era values: wrist D mostly
-    # zeroed). The true-fix T4 session reviews these; i_clamp stays below
-    # the vendor torque ratings.
+    # [p, i, d, i_clamp] — TUNED 2026-12-06 (T4 complete, see
+    # docs/plan_stage2_realism.md 2.4): D zeroed on the gravity-loaded
+    # and wrist joints; i_clamp = 1 everywhere (the integral contribution
+    # is capped at i * i_clamp Nm). The wrists tune against their l0
+    # passthrough joints, J1-3 against the L2 cascade.
     gains:
-      shoulder_pan_joint: [2000.0, 200.0, 0.0, 20.0]
-      shoulder_lift_joint: [4000.0, 400.0, 0.0, 40.0]
-      elbow_joint:         [3000.0, 300.0, 0.0, 30.0]
-      wrist_1_joint:       [400.0, 40.0, 5.0, 4.0]
-      wrist_2_joint:       [200.0, 20.0, 5.0, 2.0]
-      wrist_3_joint:       [40.0, 4.0, 2.0, 1.0]
+      shoulder_pan_joint: [6000.0, 600.0, 10.0, 1.0]
+      shoulder_lift_joint: [15000.0, 10000.0, 0.0, 1.0]
+      elbow_joint:         [6000.0, 4000.0, 0.0, 1.0]
+      wrist_1_joint:       [150.0, 50.0, 0.0, 1.0]
+      wrist_2_joint:       [100.0, 20.0, 0.0, 1.0]
+      wrist_3_joint:       [50.0, 5.0, 0.0, 1.0]

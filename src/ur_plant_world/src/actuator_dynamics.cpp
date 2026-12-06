@@ -426,7 +426,7 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
       // reach it). The velocity-limit garbage it produced for the light
       // joints is prevented at the source: the stick regime below keeps
       // the joints from drifting into the DART velocity limiter.
-      j.tauJ = j.tauFs - fric;
+      j.tauJ = j.tauFs - fric - j.tauBrake;
 
     // Never hand the physics a non-finite state: reset the joint and
     // apply zero torque for this iteration.
@@ -524,6 +524,7 @@ double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
   // actual bus, one-sample computation delay.
   const double we = j.p * j.wM;
   double iqStar = tauMStar / j.Kthat;
+  double idStar = 0.0;
   // T6.3 4a — rotor overspeed torque derating (the real drive's
   // overspeed protection): past N * v_max the back-EMF has outrun the
   // bus and the drive cannot push torque. Scale the reference AND the
@@ -533,13 +534,20 @@ double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
   const double overspeed = std::abs(j.wM) - j.wmMax;
   if (overspeed > 0.0)
   {
-    const double scale =
-        std::clamp(1.0 - overspeed / derateBand_, 0.0, 1.0);
-    iqStar *= scale;
-    j.intQ *= scale;
-    j.intD *= scale;
+    //const double scale =
+    //    std::clamp(1.0 - overspeed / derateBand_, 0.0, 1.0);
+    //iqStar *= scale;
+    //j.intQ *= scale;
+    //j.intD *= scale;
+    idStar = iqStar;
+    iqStar = 0.0;
+    j.tauBrake = j.brakeMaxM * j.N;
   }
-  const double eD = -j.id;
+  else
+  {
+    j.tauBrake = 0.0;
+  }
+  const double eD = idStar - j.id;
   const double eQ = iqStar - j.iq;
   j.intD += j.ki * eD * dt_;
   j.intQ += j.ki * eQ * dt_;
@@ -619,10 +627,10 @@ std::array<double, 5> ActuatorDynamics::RK4Electrical(
     // above wmMax, clamped. The rotor state is plugin-internal (no lag,
     // no relay instability).
     double tauBrakeM = 0.0;
-    if (std::abs(s[3]) > j.wmMax)
-      tauBrakeM =
-          std::clamp(-j.kvM * (s[3] - std::copysign(j.wmMax, s[3])),
-                     -j.brakeMaxM, j.brakeMaxM);
+    //if (std::abs(s[3]) > j.wmMax)
+    //  tauBrakeM =
+    //      std::clamp(-j.kvM * (s[3] - std::copysign(j.wmMax, s[3])),
+    //                 -j.brakeMaxM, j.brakeMaxM);
     const double dwM = (tauEm - tauFs / j.N -
                         j.pCM * std::tanh(s[3] / j.eps) - j.pvM * s[3] -
                         tauBrakeM) /
@@ -661,10 +669,10 @@ std::array<double, 3> ActuatorDynamics::RK4Mechanical(
     const double dTauFilt = (tauSpringSat - s[2]) / j.tauFsG;
     // T6.3 4b — motor-side overspeed brake (see RK4Electrical).
     double tauBrakeM = 0.0;
-    if (std::abs(s[1]) > j.wmMax)
-      tauBrakeM =
-          std::clamp(-j.kvM * (s[1] - std::copysign(j.wmMax, s[1])),
-                     -j.brakeMaxM, j.brakeMaxM);
+    //if (std::abs(s[1]) > j.wmMax)
+    //  tauBrakeM =
+    //      std::clamp(-j.kvM * (s[1] - std::copysign(j.wmMax, s[1])),
+    //                 -j.brakeMaxM, j.brakeMaxM);
     const double dwM = (_tauEm - tauFs / j.N -
                         j.pCM * std::tanh(s[1] / j.eps) - j.pvM * s[1] -
                         tauBrakeM) /
