@@ -195,27 +195,27 @@ actuator:
     shoulder_pan_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 8.58, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 8.58, pv: 13.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
     shoulder_lift_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 12.94, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 12.94, pv: 8.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
     elbow_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 15000.0, d: 4.613, phi_ref: 0.005, s_fac: 0.5,
-       pC: 9.56, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 9.56, pv: 8.92, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
     wrist_1_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.24, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 2.24, pv: 1.26, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
     wrist_2_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.08, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
+       pC: 2.08, pv: 1.59, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416}
     wrist_3_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 8000.0, d: 0.516, phi_ref: 0.005, s_fac: 0.5,
-       pC: 2.13, pv: 0.0, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416,
+       pC: 2.13, pv: 1.39, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.1416,
        model: l0}
       # wrist_3 model: l0 — per-joint override (T6.3, 2026-12-03): the
       # light wrist_3 link sustains a flexspline-yield relay hunting
