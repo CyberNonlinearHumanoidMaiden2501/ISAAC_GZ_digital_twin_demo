@@ -113,7 +113,8 @@ actuator:
     wrist_1_joint: 80.0
     wrist_2_joint: 80.0
     wrist_3_joint: 80.0
-  fsw: 10000                 # [E] PWM frequency -> 10 kHz internal sub-steps
+  fsw: 10000                 # [E] PWM frequency = the world step (10 kHz);
+                              # the plugin integrates once per PreUpdate
   wc: 3141.59                # [E] current-loop crossover, rad/s = 2*pi*500
   id_err: {R: 0.03, L: 0.08, Kt: 0.03}   # identification errors: belief = truth*(1+err)
   # One DC bus for the whole robot (all six joint drives share it) — the
@@ -139,12 +140,15 @@ actuator:
   # the ECM position with light EMA smoothing (alpha) — the ECM
   # JointVelocity component is DART-limiter-saturated (+/-pi junk) on the
   # light wrists; see docs/plan_stage2_realism.md (wrist-velocity
-  # attribution).
-  vel_alpha: 0.5
+  # attribution). alpha retuned for the 10 kHz world step (2026-12-10):
+  # 0.09 keeps the same ~1.5 ms EMA time constant that 0.5 gave at 1 kHz.
+  vel_alpha: 0.09
   # Speed enforcement (T6.3, final form 2026-12-06) — the real UR drive
   # enforces the vendor velocity limit through torque; the model does the
   # same on the L2 joints (the three wrists run model: l0 and are covered
-  # by the servo spline clamp instead):
+  # by the servo spline clamp instead). DISABLED IN THE PLUGIN 2026-12-10
+  # for the physics-engine A/B — the derating + brake block in StepJoint
+  # is commented out; the keys below are kept for re-enabling:
   #  - overspeed switch: once |w_m| passes N * v_max, the drive stops
   #    pushing q-current (i_q* -> 0), redirects the reference to the
   #    d-axis (i_d* = old i_q* — field weakening), and applies a constant

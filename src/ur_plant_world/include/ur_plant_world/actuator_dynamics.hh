@@ -3,7 +3,7 @@
 // Actuator dynamics plugin for the UR plant (Stage 2 of the digital-twin
 // plant). Port of the Octave reference model (octave/actuator/):
 // per-joint PMSM electrical stage (d-q) + FOC current loop + two-mass
-// flexspline, integrated at 10 kHz sub-steps inside the 1 kHz sim loop.
+// flexspline, integrated once per PreUpdate at the 10 kHz world step.
 // DART owns the LINK side (inertia, gravity, contacts); this plugin owns
 // the motor side (rotor, flexspline, friction) and applies the resolved
 // joint torque by overwriting JointForceCmd in PreUpdate.
@@ -66,7 +66,7 @@ struct JointActuator
   // --- observed / published ---
   double tauEm{0}, tauFs{0}, tauBrake{0}, tauJ{0};
   double idMeasured{0}, iqMeasured{0};
-  // --- joint-side observation (1 kHz) ---
+  // --- joint-side observation (10 kHz) ---
   // Velocity is DIFFERENTIATED from the ECM position, never read from the
   // ECM JointVelocity: DART's velocity limiter saturates that component at
   // the URDF velocity limit on the light wrist joints (±pi junk on a
@@ -115,9 +115,9 @@ private:
   /// (ur_plant_description share dir, or the <config_file> override).
   bool LoadConfig(const std::string &_path);
 
-  /// Advance one joint by one 100 us sub-step (foc + inverter + RK4).
-  /// DART's joint state (thJ, wJ) is held over the PreUpdate's sub-steps.
-  /// Returns the electrical power drawn by the joint (for the bus state).
+  /// Advance one joint by one 100 us integration step (foc + inverter +
+  /// RK4) — the world step (10 kHz). Returns the electrical power drawn
+  /// by the joint (for the bus state).
   double StepJoint(JointActuator &_j, double _tauJCmd, double _thJ,
                    double _wJ, BusState &_bus);
 
@@ -143,8 +143,7 @@ private:
   std::string actuatorModel_{"l2"};
   bool sdfModelSet_{false};   // SDF/URDF <actuator_model> wins over the yaml
   double wc_{2.0 * 3.14159265358979323846 * 500.0};  // rad/s (2*pi*500)
-  double dt_{1e-4};      // sub-step = 1/fsw
-  int substeps_{10};     // 1 kHz world / 10 kHz internal
+  double dt_{1e-4};      // integration step = 1/fsw = the world step
   double logPeriod_{1.0};
   double lastLogSimTime_{-1.0};
   gz::transport::Node node_;

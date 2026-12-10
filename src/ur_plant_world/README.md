@@ -6,8 +6,9 @@ the workspace root).
 
 ## Worlds
 
-- `worlds/ur_plant_world.sdf` — pinned DART physics (1 ms step, RTF 1.0,
-  1000 Hz update rate), ground plane + sun, plus the sensor systems the
+- `worlds/ur_plant_world.sdf` — pinned DART physics (0.1 ms step, RTF 1.0,
+  10 kHz update rate — the PWM switching frequency, 2026-12-10), ground
+  plane + sun, plus the sensor systems the
   plant description needs (`gz-sim-imu-system`, `gz-sim-forcetorque-system`).
   Added in Stage 1.
 
@@ -28,19 +29,23 @@ the workspace root).
     k(φ) = k₀·φ + k₂·φ³, Gnad joint friction in physical Nm, a Stribeck
     stiction stick regime, and NaN/non-finite guards.
 
-  The plugin sub-steps internally at 10 kHz and exchanges the resolved
-  joint torque with DART at the world's 1 kHz — DART owns the link side
-  (inertia, gravity, contacts). It is model-attached and declared after
-  `gz_ros2_control` in the URDF, so PreUpdate sees the freshest effort
-  command and overwrites `JointForceCmd` with the resolved torque.
+  The plugin integrates once per world step — the world runs at the PWM
+  switching frequency (10 kHz, 2026-12-10), so each PreUpdate performs one
+  100 µs electrical + rotor step (the earlier 1 kHz world + 10 internal
+  sub-steps is gone) and exchanges the resolved joint torque with DART at
+  that rate — DART owns the link side (inertia, gravity, contacts). It is
+  model-attached (gz_ros2_control was removed in the true fix), so
+  PreUpdate sees the freshest effort command and overwrites
+  `JointForceCmd` with the resolved torque.
 
   Parameters come from the `actuator:` table in
   `ur_plant_description/config/plant_config.yaml` (found via the ament
   index); the URDF `<actuator_model>` element takes precedence over the
   yaml `model:` field. `l1` (two-mass, no electrical stage) and `l0`
-  (passthrough) remain config fallbacks.
+  (passthrough) remain config fallbacks; the three wrist joints run a
+  per-joint `model: l0` override (T6).
 
-  Gazebo topics (1 kHz, under `/plant/actuator/`, bridged to ROS by
+  Gazebo topics (10 kHz, under `/plant/actuator/`, bridged to ROS by
   `ur_plant_bringup/config/bridges.yaml`):
 
   | Topic | Type | Content |
@@ -65,17 +70,18 @@ the workspace root).
 ## True-fix status (in-plant servo)
 
 - **Done (T1, 2026-11-29):** the plugin publishes
-  `/plant/actuator/<joint>/joint_position` and `joint_velocity` at 1 kHz in
-  every actuator model — the feedback the in-plant `plant_servo` node will
-  consume. Verified live: 1000 Hz through the bridge, gz_ros2_control path
-  untouched at 500 Hz.
+  `/plant/actuator/<joint>/joint_position` and `joint_velocity` at the
+  world rate (10 kHz since 2026-12-10) in
+  every actuator model — the feedback the in-plant `plant_servo` node
+  consumes. Originally verified at 1000 Hz, 2026-11-29.
 - **Done (T2, 2026-11-30):** `plant_servo` (in `ur_plant_bringup`) runs in
   monitor mode alongside gz_ros2_control — debug `/plant/servo/joint_states`
   at 500 Hz (matches the JSB stream), `/plant/servo/controller_state` at
   100 Hz, NaN effort passthrough. Gate-verified; hop latency mean 1.0 ms.
-- **Pending (T3+):** flip the servo to active mode, delete gz_ros2_control
-  (URDF block, spawners, controllers yaml), plugin initial-pose reset — see
-  the true-fix section of `docs/plan_stage2_realism.md`.
+- **Done (T3, 2026-12-02):** the servo runs active and gz_ros2_control is
+  deleted entirely (URDF block, spawners, controllers yaml); the plant
+  starts at the all-zero pose by design (no initial-pose reset) — see the
+  true-fix section of `docs/plan_stage2_realism.md`.
 
 ## Environment hooks
 

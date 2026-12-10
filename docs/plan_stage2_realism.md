@@ -9,6 +9,11 @@
 > FINISHED 2026-12-06** (final gains in `plant_servo.yaml`). Next: Step 3
 > (fault injection → sensors → thermal → README; ordering TBD). Session
 > narrative: [`handoff_2026-12-03.md`](handoff_2026-12-03.md).
+> 2026-12-10: flexspline stiffness extracted (k₀ = 4.7e4 Nm/rad, k₂ = 1.8e10
+> Nm/rad³) and synced into the plugin + config; the world moved to 10 kHz
+> (the PWM switching frequency — the plugin's internal sub-steps are
+> removed); the T6.3 drive-side speed enforcement is DISABLED pending the
+> physics-engine decision.
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
 > — finished 2026-10-31.
@@ -39,6 +44,13 @@
   mechanism could suppress them without destabilizing the plant. The l0
   wrists are Stage-1-style DART joints with vendor limits (effort 28 Nm,
   velocity 3.14 rad/s) and full-Gnad URDF viscous damping.
+- **World rate 10 kHz (decided 2026-12-10):** the world runs at the PWM
+  switching frequency (0.1 ms step, RTF 1.0) and the actuator plugin
+  integrates once per PreUpdate — the internal sub-step loop is removed
+  (`dt_ = 1/fsw` = the world step). The velocity EMA was retuned
+  (vel_alpha 0.09 — same ~1.5 ms time constant). The drive-side speed
+  enforcement (T6.3) is DISABLED while the physics-engine question is
+  open.
 - **Friction lives in the plugin in physical Nm**; the unitless URDF friction is
   neutralized while the plugin is active.
 - **FTS noise: vendor-conservative worst case** as default; literature model
@@ -88,7 +100,8 @@
 The actuator is modeled and tested in **Octave first** (Octave 8.4 + control
 package; MATLAB unavailable), before any C++ — the plugin port in Step 2 is
 validated against this reference. Fixed-step integration at the switching
-period (10 kHz) mirrors the future plugin's sub-step structure, so the Octave
+period (10 kHz) mirrors the plugin's per-step structure (the world now runs
+at the switching frequency — 2026-12-10), so the Octave
 loop and the C++ loop are the same algorithm. Progression: 1.1 electrical
 stage → 1.2 mechanical stage → 1.3 electronics layer + integrated plant
 verification. Position-loop tuning is deliberately NOT part of Step 1 — the
@@ -113,7 +126,7 @@ drive's internal loop. Rationale:
 **Control chain:**
 
 ```
-ROS (500 Hz)               plugin (sub-steps at 10 kHz)                      DART (1 kHz)
+ROS (500 Hz)               plugin (one step per PreUpdate, 10 kHz)         DART (10 kHz)
 JTC PID → τ_j* ──→ i_q* = (τ_j*/N + τ̂_fric,motor)/Kt
                      → d-q PI current loops (i_d* = 0) + decoupling
                        (+ω_e·L_q·i_q , −ω_e·L_d·i_d − ω_e·λ_pm)
@@ -163,8 +176,10 @@ UR5e.
   flexspline lowers k, so the resonance drops and windup grows.
 - **Scope:** stiffening k(φ) + linear damping d first; hysteresis is out of the
   first cut.
-- **Implementation:** the rotor ODE is integrated in the plugin (10 kHz
-  sub-steps); τ_fs is applied to DART as an explicit joint torque at 1 kHz, so
+- **Implementation:** the rotor ODE is integrated in the plugin once per
+  world step (10 kHz — the world runs at the switching frequency since
+  2026-12-10; the earlier 1 kHz world + 10 internal sub-steps is gone);
+  τ_fs is applied to DART as an explicit joint torque at that rate, so
   the spring stiffness never enters DART's constraint solver (no stiff
   problem). φ̇ = ω_m/N − ω_j needs only velocities from DART.
 
@@ -194,8 +209,9 @@ offset. Nothing exotic to model.
   it through the gearbox (`τ_j*/N`) plus motor-friction feedforward to get the
   motor torque reference — the JTC integral action then handles residual
   friction (standard flexible-joint control partition).
-- The plugin sub-steps the electrical ODE at 10 kHz internally and exchanges
-  torque with DART at the world's 1 kHz; DART only ever sees joint-side torque.
+- The plugin integrates the electrical ODE once per PreUpdate at the
+  world's 10 kHz (the switching frequency; 2026-12-10) and exchanges
+  torque with DART at the same rate; DART only ever sees joint-side torque.
 - **Flux-weakening check (datasheet-verified 2026-11-23):** at max joint speed
   180 °/s the motor spins ≈ 101·3.14 ≈ 317 rad/s. With the verified Kollmorgen
   TBM2G numbers, the 06826 A/C windings' back-EMF (74 / 37 V) exceeds the
@@ -314,8 +330,9 @@ every boundary. The plugin lives in `ur_plant_world` (namespace
   friction) to the joint and reads θ_j, ω_j back from DART.
 - Command path: `JointForceCmd` (joint effort) → τ_m* = τ_j*/N + motor
   friction feedforward → i_q* = τ_m*/Kt̂ (the belief, as in the reference).
-- Sub-step loop: 10 kHz internal integration (RK4, as in Octave), torque
-  exchange with DART at the world's 1 kHz. Per-joint params
+- Sub-step loop: one integration step per world step (RK4, as in Octave) —
+  the world runs at the switching frequency (10 kHz, 2026-12-10), so the
+  plugin integrates once per PreUpdate at that rate. Per-joint params
   (R/L/λ/p/N/Jm/k0/k2/d/pC/pv/ε, belief errors) load from
   `plant_config.yaml` — the placeholder `actuator:` block is replaced by the
   real per-joint L2 table (single source of truth; yaml-cpp dependency).
@@ -344,13 +361,14 @@ every boundary. The plugin lives in `ur_plant_world` (namespace
 - Port `inverter.m` (dead-time in d-q, diode-isolated bus state, 55 V regen
   clamp) and `sense_current.m` (midpoint-average + ADC + bias) into the
   plugin chain.
-- **State publishing:** per-joint gz-transport topics at 1 kHz under
+- **State publishing:** per-joint gz-transport topics at the world rate
+  (10 kHz since 2026-12-10) under
   `/plant/actuator/<joint>/`: motor current (i_d, i_q), motor velocity ω_m,
   bus voltage V_dc, flexspline windup φ, torques τ_em/τ_fs. New entries in
   `bridges.yaml` map them to ROS topics for the twin and for validation.
 - Fault hooks reserved: Vsrc / current-limit fields exposed in config so
   the later `fault_injection` plugin can drive them.
-- Acceptance: topics publish at 1 kHz; **plugin ≡ Octave validation**: the
+- Acceptance: topics publish at the world rate (10 kHz); **plugin ≡ Octave validation**: the
   same effort input sequence → published ω_m/τ_fs/i_q traces match the
   Octave reference (Step 1's integrated test) within numerical tolerance;
   the regen and sag scenarios re-run in Gazebo with matching outcomes.
@@ -370,7 +388,8 @@ every boundary. The plugin lives in `ur_plant_world` (namespace
   the elements were deleted, not emptied). (2) The literature Coulomb
   smoothing ε = 1e-3 produces a persistent low-speed limit cycle in the
   1 kHz DART exchange; the default is now ε = 0.05 rad/s (Coulomb character
-  preserved), with the hunting behavior and a stiction-aware (Lugre) fix
+  preserved; the world now runs at 10 kHz — 2026-12-10 — so ε is worth
+  revisiting), with the hunting behavior and a stiction-aware (Lugre) fix
   documented in `plant_config.yaml`. Deferred to the validation stage: the
   open-loop terminal-velocity and regen-to-55 scenarios in Gazebo — the arm
   is dynamically coupled (huge pose-dependent pan inertia, 24 Hz rotor
@@ -438,9 +457,9 @@ step data (recorded as the refinement path).
    steps through the JTC action interface (a small tuning script, or
    `example_move.py` with a single-joint goal); measure with
    `/joint_states` (500 Hz, ground truth — the standard JSB topic; gz_ros2_control has no remapping support, so the noisy `/plant/joint_states` arrives with the sensors stage) + `/plant/actuator/<joint>/torque` and
-   `/windup` (1 kHz).
+   `/windup` (10 kHz since 2026-12-10).
 3. **Gain procedure per joint.** Raise P until the step shows ~10–20 %
-   overshoot or the torque trace shows the 19.5/31 Hz mode ringing (the
+   overshoot or the torque trace shows the 34.5/54.9 Hz mode ringing (the
    resonance is the ceiling — back off ~30 % if either appears). Add I for
    zero steady-state error (watch for low-frequency hunting — the ε = 0.05
    smoothing should keep it clean). Add D only if the overshoot cannot be
@@ -577,8 +596,10 @@ live-engine pointer in gz-sim 8, and `Instantiate` yields fresh empty
 instances):
 
 1. **Plugin publishes the TRUE joint velocity (T6.1 — DONE).** Differentiates
-   the ECM `JointPosition` at the 1 kHz exchange with light EMA smoothing
-   (`vel_alpha` in `plant_config.yaml` `actuator:`, default 0.5);
+   the ECM `JointPosition` at the world rate (10 kHz since 2026-12-10) with
+   light EMA smoothing (`vel_alpha` in `plant_config.yaml` `actuator:`,
+   default 0.5 at 1 kHz; retuned to 0.09 for the 10 kHz world step — the
+   same ~1.5 ms time constant);
    published as `joint_velocity` and used for every internal consumer
    (stribeck, φ̇, rotor coupling, rotor init).
 2. **Make the DART clamp unreachable (T6.2 — DONE, one revision).** The
@@ -652,6 +673,12 @@ instances):
   interleaves its (old-gain) effort with the live one — several
   "gain-immune" observations were contaminated this way. Always verify a
   single servo process before trusting runtime gain tests.
+- **DISABLED for the physics-engine A/B (2026-12-10):** the derating +
+  field-weakening + joint-side brake block in `StepJoint` is commented
+  out (the L2 joints now run the plain i_q* reference with no brake); the
+  config keys are kept for re-enabling. Combined with the world-rate move
+  to 10 kHz (sub-steps removed), the plant is prepared for the engine
+  experiments.
 
 #### True fix (revised 2026-11-28) — in-plant servo; drop gz_ros2_control
 
@@ -703,7 +730,7 @@ Control loop:
   determinism the moment RTF drops below 1.
 - **Feedback (gz-transport, direct):** subscribe to the plugin's new
   `/plant/actuator/<joint>/joint_position` and `joint_velocity` topics
-  (1 kHz, true ECM values — see item 2). This bypasses the ros_gz_bridge
+  (the world rate — 10 kHz since 2026-12-10, true ECM values — see item 2). This bypasses the ros_gz_bridge
   on the control path (shortest loop, no bridge hop); the SAME topics are
   bridged to ROS independently for the twin and for validation — the
   control path and the twin path never share a queue.
@@ -781,7 +808,8 @@ verbatim (the standard JSB topic, 500 Hz, same fields).
 ##### 2. Plugin additions (`ur_plant_world`, ~10 lines)
 
 - Publish `/plant/actuator/<joint>/joint_position` AND
-  `joint_velocity` (gz Double, 1 kHz) — both are already read from the
+  `joint_velocity` (gz Double, at the world rate — 10 kHz since
+  2026-12-10) — both are already read from the
   ECM every PreUpdate (the command pre-read in
   `actuator_dynamics.cpp`); publishing is two lines per joint. Velocity
   is published instead of differentiated in the servo: it is the true

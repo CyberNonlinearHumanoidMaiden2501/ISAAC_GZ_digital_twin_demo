@@ -256,8 +256,8 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
       std::chrono::duration<double>(_info.simTime).count();
   const bool logNow = simTime - lastLogSimTime_ >= logPeriod_;
 
-  // Publish the joint-side state (position + velocity) at the 1 kHz sim
-  // cadence in EVERY actuator model — the in-plant servo (plant_servo,
+  // Publish the joint-side state (position + velocity) at the sim cadence
+  // (the 10 kHz world step) in EVERY actuator model — the in-plant servo (plant_servo,
   // stage-2 true fix) and the twin consume these as ground truth, so the
   // feedback path must not depend on the actuator model.
   //
@@ -335,18 +335,18 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     }
   }
 
-  // 10 kHz sub-steps: all joints step, then the shared bus integrates.
-  for (int s = 0; s < substeps_; ++s)
-  {
-    double pTotal = 0.0;
-    for (std::size_t i = 0; i < joints_.size(); ++i)
-      if (joints_[i].model != "l0")
-        pTotal += StepJoint(joints_[i], cmd[i], thJ[i], wJ[i], bus_);
-    const double pSrc =
-        std::max(0.0, bus_.Vsrc * (bus_.Vsrc - bus_.Vdc) / bus_.Rsrc);
-    bus_.Vdc += (pSrc - pTotal) / bus_.Vdc / bus_.C * dt_;
-    bus_.Vdc = std::min(std::max(bus_.Vdc, 0.0), bus_.Vclamp);
-  }
+  // One integration step per PreUpdate: the world runs at the PWM
+  // switching frequency (10 kHz), so the plugin steps once per world
+  // step (the earlier 1 kHz world + 10 internal sub-steps is gone). All
+  // joints step, then the shared bus integrates.
+  double pTotal = 0.0;
+  for (std::size_t i = 0; i < joints_.size(); ++i)
+    if (joints_[i].model != "l0")
+      pTotal += StepJoint(joints_[i], cmd[i], thJ[i], wJ[i], bus_);
+  const double pSrc =
+      std::max(0.0, bus_.Vsrc * (bus_.Vsrc - bus_.Vdc) / bus_.Rsrc);
+  bus_.Vdc += (pSrc - pTotal) / bus_.Vdc / bus_.C * dt_;
+  bus_.Vdc = std::min(std::max(bus_.Vdc, 0.0), bus_.Vclamp);
 
     // Resolved torque + measurement, then apply to the joint and publish.
     for (std::size_t i = 0; i < joints_.size(); ++i)
@@ -397,7 +397,7 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     const double phiC = std::clamp(phi, -0.5, 0.5);
     const double phiDotC = std::clamp(phiDot, -50.0, 50.0);
     // Flexspline torque: the Maxwell-filtered spring force (state
-    // tauFsFilt, integrated in the sub-steps — the gear's structural
+    // tauFsFilt, integrated each PreUpdate — the gear's structural
     // bandwidth, T6.3) plus the instantaneous modal damping. The Maxwell
     // element is passive and consistent between the rotor EOM and the
     // torque applied to the link — no Newton violation, no relay.
@@ -425,7 +425,8 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
       // reach it). The velocity-limit garbage it produced for the light
       // joints is prevented at the source: the stick regime below keeps
       // the joints from drifting into the DART velocity limiter.
-      j.tauJ = j.tauFs - fric - j.tauBrake;
+      j.tauJ = j.tauFs - fric - j.tauBrake;  // tauBrake inert while the
+                                             // T6.3 brake is disabled
 
     // Never hand the physics a non-finite state: reset the joint and
     // apply zero torque for this iteration.
@@ -524,28 +525,24 @@ double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
   const double we = j.p * j.wM;
   double iqStar = tauMStar / j.Kthat;
   double idStar = 0.0;
-  // T6.3 4a — rotor overspeed torque derating (the real drive's
-  // overspeed protection): past N * v_max the back-EMF has outrun the
-  // bus and the drive cannot push torque. Scale the reference AND the
-  // integrators together (anti-windup) so the current actually collapses
-  // — scaling the reference alone is ineffective because the PI cannot
-  // track in this regime.
-  const double overspeed = std::abs(j.wM) - j.wmMax;
-  if (overspeed > 0.0)
-  {
-    //const double scale =
-    //    std::clamp(1.0 - overspeed / derateBand_, 0.0, 1.0);
-    //iqStar *= scale;
-    //j.intQ *= scale;
-    //j.intD *= scale;
-    idStar = iqStar;
-    iqStar = 0.0;
-    j.tauBrake = j.brakeMaxM * j.N;
-  }
-  else
-  {
-    j.tauBrake = 0.0;
-  }
+  // T6.3 4a — rotor overspeed torque derating + joint-side brake:
+  // DISABLED 2026-12-10 for the physics-engine A/B (the drive-side speed
+  // enforcement is taken out of the loop while the engine question is
+  // open). The L2 joints now run with the plain current reference and no
+  // brake torque. Re-enable by un-commenting the block below.
+  //const double overspeed = std::abs(j.wM) - j.wmMax;
+  //if (overspeed > 0.0)
+  //{
+  //  // (the earlier reference/integrator-scaling derating is superseded)
+  //  idStar = iqStar;                 // field weakening: redirect to d-axis
+  //  iqStar = 0.0;                    // no q-current past N * v_max
+  //  j.tauBrake = j.brakeMaxM * j.N;  // constant joint-side brake, ~101 Nm
+  //}
+  //else
+  //{
+  //  j.tauBrake = 0.0;
+  //}
+  j.tauBrake = 0.0;  // inert while the T6.3 brake is disabled
   const double eD = idStar - j.id;
   const double eQ = iqStar - j.iq;
   j.intD += j.ki * eD * dt_;

@@ -1,13 +1,14 @@
 <?xml version="1.0" ?>
 <sdf version="1.8">
     <!-- UR plant world: deterministic, real-time physics for the digital-twin plant.
-         1 ms step @ 1000 Hz update, RTF pinned to 1.0 so the sim clock matches
-         wall time like a real robot. -->
+         0.1 ms step @ 10000 Hz update (the PWM switching frequency — the
+         actuator plugin integrates once per step), RTF pinned to 1.0 so the sim
+         clock matches wall time like a real robot. -->
     <world name="ur_plant">
-        <physics name="1ms" type="dartsim">
-            <max_step_size>0.001</max_step_size>
+        <physics name="0.1ms" type="dartsim">
+            <max_step_size>0.0001</max_step_size>
             <real_time_factor>1.0</real_time_factor>
-            <real_time_update_rate>1000</real_time_update_rate>
+            <real_time_update_rate>10000</real_time_update_rate>
         </physics>
 
         <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"></plugin>
