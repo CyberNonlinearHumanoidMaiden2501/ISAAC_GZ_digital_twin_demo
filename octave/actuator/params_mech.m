@@ -26,11 +26,13 @@
 %       smoothed form has NO stiction band — static equilibrium sits at
 %       tau_fs = tau_g, not tau_g +- pC. True stiction is a later
 %       refinement (with asymmetric Coulomb).
-%   [E] flexspline damping: modal damping ratio zeta = 0.03 on the two-mass
+%   [E] flexspline damping: modal damping ratio zeta = 0.15 on the two-mass
 %       mode — d = 2*zeta*sqrt(k0*J_eff) with J_eff = Jm_r*Jl/(Jm_r+Jl)
 %       (the series-combined inertia). No published anchor exists (the
-%       thesis models hysteresis, not a viscous ratio). With the extracted
-%       k0 the modal d = 8.17 (J1-3) / 1.25 (wrists) N·m·s/rad — the
+%       thesis models hysteresis, not a viscous ratio). zeta was raised
+%       from 0.03 to 0.15 on 2026-12-11: at 0.03 the plant demonstrated
+%       violent vibration with the extracted stiffness. With the extracted
+%       k0 the modal d = 40.9 (J1-3) / 6.25 (wrists) N·m·s/rad — the
 %       values the plugin config should carry.
 function M = params_mech(joint_group, joint_idx)
   M = params(joint_group);               % Jm, N, p, ... (electrical stage)
@@ -46,7 +48,7 @@ function M = params_mech(joint_group, joint_idx)
   M.k0      = 4.7e4;                     % [L] Madsen figures, extracted 2026-12-10
   M.k2      = 1.8e10;                    % [L] cubic term, Nm/rad^3 (same extraction)
   Jm_r      = M.Jm*M.N^2;                % rotor reflected to the joint side
-  M.zeta    = 0.03;                      % [E] two-mass mode damping ratio
+  M.zeta    = 0.15;                      % [E] two-mass mode damping ratio
   M.d       = 2*M.zeta*sqrt(M.k0*Jm_r*M.Jl/(Jm_r + M.Jl));  % N·m·s/rad
   M.pv_m    = 0;                         % motor-side friction (Madsen form
   M.pC_m    = 0;                         %   later) — joint-side [L] is primary

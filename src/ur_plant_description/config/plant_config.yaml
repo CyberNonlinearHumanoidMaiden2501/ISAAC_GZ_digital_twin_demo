@@ -187,31 +187,33 @@ actuator:
     # The earlier [E] seeds (1.5e4/8e3) and the s_fac/phi_ref derivation
     # are retired.
     # d = modal flexspline damping: 2*zeta*sqrt(k0*J_eff) with J_eff =
-    # Jm*N^2*Jl/(Jm*N^2+Jl), zeta = 0.03 [E] (8.18 J1-3 / 1.25 wrist with
-    # the extracted k0). lambda/gains derived in the plugin.
+    # Jm*N^2*Jl/(Jm*N^2+Jl), zeta = 0.15 [E] (raised from 0.03 on
+    # 2026-12-11 — at 0.03 the plant vibrated violently with the extracted
+    # stiffness; d = 40.9 J1-3 / 6.25 wrist). lambda/gains derived in the
+    # plugin.
     shoulder_pan_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
-       k0: 47000.0, k2: 1.8e10, d: 8.18,
+       k0: 47000.0, k2: 1.8e10, d: 40.9,
        pC: 8.58, pv: 13.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
     shoulder_lift_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
-       k0: 47000.0, k2: 1.8e10, d: 8.18,
+       k0: 47000.0, k2: 1.8e10, d: 40.9,
        pC: 12.94, pv: 8.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
     elbow_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
-       k0: 47000.0, k2: 1.8e10, d: 8.18,
+       k0: 47000.0, k2: 1.8e10, d: 40.9,
        pC: 9.56, pv: 8.92, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
     wrist_1_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
-       k0: 47000.0, k2: 1.8e10, d: 1.25,
+       k0: 47000.0, k2: 1.8e10, d: 6.25,
        pC: 2.24, pv: 1.26, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0, model: l0}
     wrist_2_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
-       k0: 47000.0, k2: 1.8e10, d: 1.25,
+       k0: 47000.0, k2: 1.8e10, d: 6.25,
        pC: 2.08, pv: 1.59, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0, model: l0}
     wrist_3_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
-       k0: 47000.0, k2: 1.8e10, d: 1.25,
+       k0: 47000.0, k2: 1.8e10, d: 6.25,
        pC: 2.13, pv: 1.39, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0,
        model: l0}
       # The three wrist joints run model: l0 — per-joint override

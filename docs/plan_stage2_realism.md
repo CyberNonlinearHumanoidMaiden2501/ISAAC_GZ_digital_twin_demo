@@ -72,10 +72,12 @@
    (consistent band). The [E] seeds (1.5e4 / 8e3, the s_fac/φ_ref
    derivation) are retired. The two-mass modes move up accordingly: J1–3
    anti-resonance 19.5 → **34.5 Hz**, resonance 31 → **54.9 Hz**.
-   Flexspline damping ζ = 0.03 remains [E] (modal d now 8.17 J1–3 / 1.25
-   wrists). **Synced into the plant 2026-12-10:** `plant_config.yaml`
+   Flexspline damping ζ = 0.15 [E] — raised from 0.03 on 2026-12-11: at
+   0.03 the plant demonstrated violent vibration with the extracted
+   stiffness (modal d = 40.9 J1–3 / 6.25 wrists). **Synced into the plant
+   2026-12-10:** `plant_config.yaml`
    carries k0/k2 explicitly (the s_fac/φ_ref derivation is removed from
-   the plugin) with d = 8.18 / 1.25.
+   the plugin) with d = 40.9 / 6.25.
 2. Source R / L / k_t / k_e for the candidate Kollmorgen TBM2G motors
    (datasheets).
 3. ~~The Gnad 2026 per-joint friction table~~ — obtained 2026-11-24:
@@ -442,8 +444,9 @@ step data (recorded as the refinement path).
   section below.)
 - NOT TUNED: the actuator params (`plant_config.yaml`) — they ARE the
   plant; changing them changes the thing being tuned. The one sanctioned
-  exception: flexspline ζ (0.03, [E]) if the two-mass mode proves
-  over/under-damped in the step tests — flagged in the closure commit.
+  exception: flexspline ζ — raised from 0.03 to **0.15 on 2026-12-11**
+  (at 0.03 the plant vibrated violently with the extracted stiffness —
+  the sanctioned knob was used, flagged for the closure commit).
 - NOT TUNED: the current-loop crossover wc (500 Hz) — part of the actuator
   reference (the FOC, like a real drive, is not a tuning knob here).
 
