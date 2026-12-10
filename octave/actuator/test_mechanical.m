@@ -17,8 +17,8 @@ dt = 1e-4;                       % fixed step (plugin sub-step rate)
 % 1) steady windup under gravity load (joint 2, like a lift axis)
 % ------------------------------------------------------------------
 fprintf('\n== parameter sanity (joint 2 lift) ==\n');
-fprintf('k0 = %.0f Nm/rad, k2 = %.3g Nm/rad^3 (torque = %.1f x linear at phi_ref = %.1f mrad)\n', ...
-        M_lift.k0, M_lift.k2, 1+M_lift.s_fac, M_lift.phi_ref*1e3);
+fprintf('k0 = %.0f Nm/rad, k2 = %.3g Nm/rad^3 (extracted, Madsen figures)\n', ...
+        M_lift.k0, M_lift.k2);
 fprintf('d = %.2f N·m·s/rad (zeta = %.2f), Jm*N^2 = %.3f, Jl = %.1f kg m^2\n', ...
         M_lift.d, M_lift.zeta, M_lift.Jm*M_lift.N^2, M_lift.Jl);
 

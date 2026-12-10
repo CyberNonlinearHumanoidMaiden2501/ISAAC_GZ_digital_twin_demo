@@ -52,15 +52,18 @@
 ## Research sub-tasks (prerequisites for full parameterization)
 
 1. ~~Extract the flexspline stiffness curve k(φ) from the Madsen thesis
-   figures~~ — CLOSED 2026-11-25: the identified curve exists only as plots
-   (fig. 12/13, thesis PDF pp. 167–169) with no numeric readout; hand
-   measurement was judged unreliable. The UR patent example
-   (CN114867584A, from this thesis) is recorded as the anchor —
-   k₁ ≈ 42 Nm/mrad ≈ 4.2e4 Nm/rad, k₃ ≈ 2.4 Nm/mrad³ ≈ 2.4e9 Nm/rad³
-   (base joint; units from the search snippet, unverified) — and the [E]
-   seeds (k₀ = 1.5e4 / 8e3, k₂ from s_fac = 0.5 at φ_ref = 5 mrad) are
-   kept, sitting at the low end of the catalog band (1.4e4–2.9e4).
-   Flexspline damping ζ = 0.03 remains [E]; calibrate during 2.4.
+   figures~~ — CLOSED 2026-11-25, REOPENED, then **DONE 2026-12-10**: the
+   identified curve exists only as plots (fig. 12/13, thesis PDF
+   pp. 167–169); the extraction has since been completed — **k₀ = 4.7e4
+   Nm/rad, k₂ = 1.8e10 Nm/rad³** ([L], both joint groups). Sanity: the
+   patent anchor k₁ ≈ 4.2e4 Nm/rad sits ~12 % below the extracted k₀
+   (consistent band). The [E] seeds (1.5e4 / 8e3, the s_fac/φ_ref
+   derivation) are retired. The two-mass modes move up accordingly: J1–3
+   anti-resonance 19.5 → **34.5 Hz**, resonance 31 → **54.9 Hz**.
+   Flexspline damping ζ = 0.03 remains [E] (modal d now 8.17 J1–3 / 1.25
+   wrists). **Synced into the plant 2026-12-10:** `plant_config.yaml`
+   carries k0/k2 explicitly (the s_fac/φ_ref derivation is removed from
+   the plugin) with d = 8.18 / 1.25.
 2. Source R / L / k_t / k_e for the candidate Kollmorgen TBM2G motors
    (datasheets).
 3. ~~The Gnad 2026 per-joint friction table~~ — obtained 2026-11-24:
@@ -144,12 +147,12 @@ UR5e.
 - **Torsional resonance:** the reflected rotor inertia J_m·N² ≈ 0.65 kg·m² is
   comparable to the link inertia, so the pair oscillates. In the transfer from
   motor torque to MOTOR position there is an anti-resonance (zero)
-  ω_ar = √(k/J_link) ≈ 19.5 Hz: at that frequency the link + spring act as a
+  ω_ar = √(k/J_link) ≈ 34.5 Hz: at that frequency the link + spring act as a
   vibration absorber — the rotor stands still while the LINK oscillates
   (visible on the joint encoder, absent from the motor encoder). The
-  resonance ω_res = √(k·(J_m·N² + J_link)/(J_m·N²·J_link)) ≈ 31 Hz appears in
-  both responses (J_link = 1.0, k = 1.5e4 seeds — k pending the Madsen figure
-  extraction). This structural mode sits inside the 500 Hz sensor bandwidth
+  resonance ω_res = √(k·(J_m·N² + J_link)/(J_m·N²·J_link)) ≈ 54.9 Hz appears in
+  both responses (J_link = 1.0, k = 4.7e4 — extracted 2026-12-10; the wrist
+  pair sits at ~345/359 Hz but the wrists run l0, so it is moot). This structural mode sits inside the 500 Hz sensor bandwidth
   and the JTC PID bandwidth: residual vibration after moves, and a hard
   ceiling on achievable servo bandwidth — the research doc's
   "servo bandwidth: not published [NF]" emerges from this physics instead of
@@ -231,7 +234,8 @@ offset. Nothing exotic to model.
   φ/φ_linear = 0.86 at 50 Nm → 0.70 at 100 Nm), the anti-resonance/resonance
   pair (19.5 / 31.0 Hz with the k0 = 1.5e4 seed; formula = control-pkg =
   kick-test FFT), friction terminal velocity (exact), motor-vs-joint encoder
-  divergence. **Result (2026-11-24): PASSED.**
+  divergence. **Result (2026-11-24): PASSED** (superseded 2026-12-10: with
+  the extracted k0/k2 the pair moves to 34.5 / 54.9 Hz — research item 1).
 - **1.3 Electronics layer + integrated plant verification:** the 1c/1d
   content (required, not optional) — `inverter.m`: power stage between
   `foc_loop` and `pmsm` — dead-time offset mapped to d-q via the current
@@ -402,8 +406,8 @@ guide always allowed.)
 position step responses that look like a real servo at the 500 Hz loop.
 Concrete targets for a small step (0.1 rad): rise 10–90 % ≤ 100 ms,
 overshoot ≤ 15 %, 2 % settling **50–200 ms** (hard ceiling 300 ms); NO
-sustained spectral content at the two-mass mode (19.5/31 Hz with the
-current k₀ seeds); holding efforts stay inside the vendor torque ratings
+sustained spectral content at the two-mass mode (34.5/54.9 Hz with the
+extracted k₀ — research item 1); holding efforts stay inside the vendor torque ratings
 with margin (150 Nm J1–3 / 28 Nm wrist); `example_move.py` completes
 without tolerance aborts. These numbers are estimates pending real-robot
 step data (recorded as the refinement path).
@@ -559,7 +563,8 @@ DART for everything, or re-blame the gains for the DART bug:
    [200,20,5,2] (residual wrist velocity magnitude ≤ 0.5 vs
    shoulder/elbow — genuine jitter, not a limit cycle).
 3. **Plant realism, working as designed (not a fault).** The two-mass
-   modes (19.5/31 Hz), rotor thrash under bang-bang torque, and
+   modes (34.5/54.9 Hz on J1–3 with the extracted k₀; the wrist modes are
+   moot — l0), rotor thrash under bang-bang torque, and
    stick/slip chatter are the model doing its job — they are simply
    loudest on the wrists because every effect scales as 1/I. ONE
    EXCEPTION: the wrist_3 runaway cycle (rotor at 3× rated motor speed,
@@ -896,7 +901,7 @@ against the existing reference chain (`foc_loop` → `inverter` → `pmsm` →
 `two_mass`), link side = the Step-1.3 integrated-test link model with a
 constant gravity load per joint. Check the 2.4 acceptance band (rise
 ≤ 100 ms for 0.1 rad, overshoot ≤ 15 %, settling 50–200 ms, no sustained
-19.5/31 Hz content) BEFORE the Gazebo session — the C++ port is the same
+19.5/31 → 34.5/54.9 Hz content) BEFORE the Gazebo session — the C++ port is the same
 algorithm, so the Gazebo tuning becomes verification + fine-tuning, the
 same relationship 1.1–1.3 had with the plugin port.
 

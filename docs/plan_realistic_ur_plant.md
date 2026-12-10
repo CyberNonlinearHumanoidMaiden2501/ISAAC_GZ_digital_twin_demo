@@ -205,7 +205,8 @@ config fallbacks in `plant_config.yaml`):
   `J_m·ω̇_m = τ_em − τ_fs/N − τ_fric,motor` (J_m = 6.4e-5 / 1.2e-5 kg·m² [L])
   coupled to the joint through the stiffening spring `τ_fs = k(φ)·φ + d·φ̇`,
   windup `φ = θ_m/N − θ_j`, gear ratio N = 101 [L]; k(φ) from the Madsen
-  thesis UR5e identification (values to be extracted from the thesis figures).
+  thesis UR5e identification — **extracted 2026-12-10: k₀ = 4.7e4 Nm/rad,
+  k₂ = 1.8e10 Nm/rad³** ([L]; two-mass modes J1–3: 34.5/54.9 Hz).
 - **Friction in physical Nm lives here** — joint-side Coulomb/viscous (from
   `plant_config.yaml`) plus motor-side velocity/load/temperature-dependent
   friction [L]; the unitless URDF `<dynamics friction>` is neutralized while
@@ -272,7 +273,7 @@ config fallbacks in `plant_config.yaml`):
 | Gear ratio | 101:1 | [L] |
 | Rotor inertia J_m | 6.4e-5 (J1–3) / 1.2e-5 (J4–6) kg·m² | [L] Robotica 2024 |
 | Motor electrical τ_e = L/R | 0.9 ms wrist / 1.3 ms J1–3 | [L] derived from candidate-motor datasheets |
-| Flexspline stiffness k(φ) | stiffening spring; values to extract from thesis figures | [L] Madsen |
+| Flexspline stiffness k(φ) | stiffening spring — extracted 2026-12-10: k₀ = 4.7e4 Nm/rad, k₂ = 1.8e10 Nm/rad³ | [L] Madsen |
 | Joint friction | Gnad 2026 per-joint table: Coulomb 8.58/12.94/9.56/2.24/2.08/2.13 Nm, viscous 13.9/8.9/8.92/1.26/1.59/1.39 N·m·s/rad | [L] |
 | Encoder quantization | ~1e-5 rad | derived estimate |
 | Encoder noise | σ ≈ 0.5–1e-5 rad | estimate [NF] |

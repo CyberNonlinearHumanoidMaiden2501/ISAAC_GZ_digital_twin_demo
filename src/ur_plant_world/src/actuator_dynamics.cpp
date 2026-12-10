@@ -208,6 +208,7 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
     j.Jm = c["Jm"].as<double>();
     j.N = c["N"].as<double>();
     j.k0 = c["k0"].as<double>();
+    j.k2 = c["k2"].as<double>();
     j.d = c["d"].as<double>();
     j.pC = c["pC"].as<double>();
     j.pv = c["pv"].as<double>();
@@ -222,8 +223,6 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
 
     // Derived values (as in the Octave reference).
     j.lambda = j.Kt / (1.5 * j.p);
-    j.k2 = c["s_fac"].as<double>() * j.k0 /
-           (c["phi_ref"].as<double>() * c["phi_ref"].as<double>());
     // Controller belief: identification errors on the true parameters.
     j.Rhat = j.R * (1.0 + errR);
     j.Lhat = j.L * (1.0 + errL);
