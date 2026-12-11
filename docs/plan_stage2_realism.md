@@ -65,6 +65,27 @@
   Octave form pC·tanh(ω/ε) + pv·ω with ε = 1e-3 (the stiction/Stribeck
   mechanism is disabled: its velocity-band switching injected noise;
   rest poses are now held by the servo alone).
+- **Why the stiction mechanism had to go — the stick-slip analysis
+  (2026-12-11):** with stiction enabled, the gravity-loaded lift joint
+  showed a 1–2 Hz, ~0.002 rad limit cycle — a stick-slip relaxation
+  oscillator: the joint sticks (|ω| < vs = 0.01), the friction balances
+  the servo torque, and the servo's INTEGRAL winds up against the dead
+  load; at breakaway (pCs = 1.3·pC ≈ 16.8 Nm on shoulder_lift) the
+  friction collapses toward the Coulomb level and the joint jumps; the
+  servo reverses, the joint re-sticks, repeat. Amplitude ≈ pCs/P plus
+  the integral contribution — ~2 mrad at the lift joint, which becomes a
+  large visible motion at the tool. A real UR does NOT show this — not
+  because the friction table is wrong (pC/pv are [L] Gnad; the 1.3×
+  static ratio and the 0.01 rad/s stick band are [E] but in normal
+  ranges) but because the real drive suppresses the interaction: (1) it
+  closes loops on the MOTOR side — velocity feedback + back-EMF damp
+  through the stick via the flexspline windup, while the in-plant servo
+  is a joint-side PID whose D-term sees a still link and contributes
+  nothing; (2) it adds friction FEEDFORWARD so the integrator never
+  fights the stick; (3) its standstill threshold is ~1e-3 rad/s, not
+  0.01. Recorded future refinements if static friction ever returns:
+  motor-side velocity damping in `plant_servo`, and/or a friction
+  feedforward term τ_ff = pC·sign(ω̂) + pv·ω̂.
 - **Friction lives in the plugin in physical Nm**; the unitless URDF friction is
   neutralized while the plugin is active.
 - **FTS noise: vendor-conservative worst case** as default; literature model
