@@ -165,14 +165,11 @@ actuator:
   #    element — was REMOVED 2026-12-11: the torque now follows the
   #    Octave two_mass.m form exactly.)
   speed_limit: {k_vm: 0.01, brake_max_m: 1.0, derate_band: 14.0}
-  # NOTE (2026-12-06) on the joint viscous split: J1-3 take their viscous
-  # from the plugin pv (the URDF <dynamics> is commented out for those
-  # joints); the three wrists run model: l0 (no plugin friction), so their
-  # viscous is the full-Gnad URDF <dynamics damping> (1.26/1.59/1.39) —
-  # the DART-side damping the l0 passthrough joints need. URDF velocity
-  # limits: 1e6 on J1-3 (DART's velocity limiter is a latching relay —
-  # unreachable there; see the stage-2 plan's T6 record), vendor 3.14 on
-  # the l0 wrists (with full damping they never reach it).
+  # NOTE (2026-12-11) on the joint viscous split: all six joints take
+  # their viscous from the plugin pv (the URDF <dynamics> are commented
+  # out everywhere — the wrists returned to L2 at the 10 kHz world step).
+  # URDF velocity limits: 1e6 on all six joints (DART's velocity limiter
+  # is a latching relay — unreachable; see the stage-2 plan's T6 record).
   # NOTE on the per-joint `eps` (Coulomb smoothing width): set to the
   # literature value 1e-3 (2026-12-11, Octave parity — user decision). The
   # earlier default 0.05 rad/s was a DART-exchange workaround (the 1e-3
@@ -208,25 +205,20 @@ actuator:
     wrist_1_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 6.25,
-       pC: 2.24, pv: 1.26, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0, model: l0}
+       pC: 2.24, pv: 1.26, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0}
     wrist_2_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 6.25,
-       pC: 2.08, pv: 1.59, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0, model: l0}
+       pC: 2.08, pv: 1.59, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0}
     wrist_3_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 6.25,
-       pC: 2.13, pv: 1.39, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0,
-       model: l0}
-      # The three wrist joints run model: l0 — per-joint override
-      # (T6, 2026-12-03/06): the light wrist links sustain a
-      # flexspline-yield relay hunting cycle under the full L2 model
-      # (v = tau_fs_max / viscous ≈ 43 rad/s), and the drive-side
-      # overspeed protections cannot stop DART-driven link overspeed on
-      # these joints (the suppression attempts — joint-side brake, torque
-      # filters, Maxwell spring — each failed or destabilized the plant).
-      # l0 = Stage-1-style passthrough: no flexspline, no friction, no
-      # rotor — the servo drives the DART joint directly (the URDF
-      # damping applies). Trade-off: the wrists lose the Stage-2 actuator
-      # realism (friction/windup/fault signatures); their speed limiting
-      # follows the servo spline clamp. See the stage-2 plan's T6 record.
+       pC: 2.13, pv: 1.39, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0}
+      # The three wrist joints ran model: l0 (2026-12-03/06) because the
+      # light links sustained a flexspline-yield relay hunting cycle under
+      # L2 at the 1 kHz world step. REVERTED to L2 on 2026-12-11: at the
+      # 10 kHz world step the wrists are stable under the full cascade
+      # (the relay mechanism was removed with the yield saturation anyway
+      # — Octave parity — and the limiter is unreachable with 1e6 limits
+      # everywhere). The per-joint l0 override stays available
+      # if ever needed again.

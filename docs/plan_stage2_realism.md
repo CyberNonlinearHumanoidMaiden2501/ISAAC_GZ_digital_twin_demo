@@ -19,7 +19,9 @@
 > removed) and the joint friction is the Octave form (pC·tanh(ω/ε) + pv·ω,
 > ε = 1e-3; the stiction/Stribeck mechanism is disabled — its
 > velocity-band switching injected noise); ζ = 0.15. A 1 kHz world detour
-> was tried and reverted the same day.
+> was tried and reverted the same day. **The three wrist joints returned
+> to L2** (stable at the 10 kHz world step — the l0 decision is reversed;
+> all six URDF velocity limits are now 1e6).
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
 > — finished 2026-10-31.
@@ -32,7 +34,7 @@
 
 | Component | Package | Content |
 |---|---|---|
-| L2 actuator cascade | `ur_plant_world` | `actuator_dynamics.cpp` — per-joint PMSM electrical stage (PI current loop, back-EMF, PWM transport delay, cogging ripple) + two-mass flexspline dynamics + friction in physical Nm + published per-joint actuator state topics; `l1`/`l0` fallbacks + a per-joint `model:` override — **J1–3 run L2, the three wrists run `l0` passthrough** (2026-12-06; DART's velocity limiter and the flexspline-yield relay make L2 infeasible on the light wrist links — T6 record below) |
+| L2 actuator cascade | `ur_plant_world` | `actuator_dynamics.cpp` — per-joint PMSM electrical stage (PI current loop, back-EMF, PWM transport delay, cogging ripple) + two-mass flexspline dynamics + friction in physical Nm + published per-joint actuator state topics; `l1`/`l0` fallbacks + a per-joint `model:` override — **all six joints run L2** (the wrists briefly ran `l0` 2026-12-03/06, restored 2026-12-11 — T6 record) |
 | Mechanical/electrical faults | `ur_plant_world` | `fault_injection.cpp` — `/plant/mechanical_faults` service: `gearbox_wear`, `joint_jam`, `brake_drag`, `torque_derate`, `payload_misconfig`, `collision_push`, `voltage_sag`, `joint_overheat` |
 | Sensor faults + noisy topics | `ur_plant_sensors` | `plant_sensors` node: `/plant/joint_states` (quantized, noisy, drifting encoders), FTS republish with zeroing service, tool accelerometer; `/plant/sensor_faults`: `encoder_fault`, `fts_zero_shift`, `imu_fault`, `comms_latency`; `SetFault.srv` + `inject_fault.py` CLI |
 | Thermal model | `ur_plant_world` | first-order duty-cycle → joint temperature; 80 °C warning, 85 °C shutdown, no auto-recovery |
@@ -43,13 +45,16 @@
 
 - **Actuator depth: L2** (decided 2026-11-02) — see the L0–L2 ladder in the
   parent plan, Component 5.
-- **Per-joint actuator depth (decided 2026-12-06):** J1–3 run the full L2
-  cascade; the three wrist joints run `l0` passthrough — DART's velocity
-  limiter and the flexspline-yield relay both misbehave on the light wrist
-  links (fully characterized in the T6 record below), and no plugin-side
-  mechanism could suppress them without destabilizing the plant. The l0
-  wrists are Stage-1-style DART joints with vendor limits (effort 28 Nm,
-  velocity 3.14 rad/s) and full-Gnad URDF viscous damping.
+- **Per-joint actuator depth (decided 2026-12-06, REVERSED 2026-12-11):**
+  all six joints run the full L2 cascade. The wrist `l0` passthrough was
+  needed at the 1 kHz world step (DART's velocity limiter + the
+  flexspline-yield relay — T6 record below); at the 10 kHz world step the
+  wrists are stable under L2, so the override was removed. All six URDF
+  velocity limits are 1e6 (limiter unreachable); all six joints take
+  their viscous from the plugin pv (the URDF `<dynamics>` are commented
+  out). The URDF effort limits stay 300 (J1–3) / 28 (wrists) — with the
+  yield saturation removed, the wrist 28 Nm is the vendor-rating torque
+  clamp DART enforces on the applied torque.
 - **World rate 10 kHz (decided 2026-12-10):** the world runs at the PWM
   switching frequency (0.1 ms step, RTF 1.0) and the actuator plugin
   integrates once per PreUpdate — the internal sub-step loop is removed
@@ -578,12 +583,12 @@ tolerances trace to a platform-level anomaly, NOT to the plant:
   wrist D-gains (the velocity channel is noise; the position state reads
   correctly).
 
-**Final resolution (2026-12-06):** see the T6 record below — the wrists
-run `l0`; J1–3 keep the full L2 cascade with the URDF velocity limit at
-1e6 (limiter unreachable). The interim workarounds above are superseded:
-  the l0 wrists carry full-Gnad URDF damping and vendor limits (effort
-  28 Nm, velocity 3.14); stiction is DISABLED in the plugin (2026-12-11 —
-  the friction follows the Octave form).
+**Final resolution (2026-12-06, updated 2026-12-11):** see the T6 record
+below — all six joints run the full L2 cascade with the URDF velocity
+limits at 1e6 (limiter unreachable). The interim workarounds above are
+superseded: the wrists returned to L2 at the 10 kHz world step
+(2026-12-11); stiction is DISABLED in the plugin (2026-12-11 — the
+friction follows the Octave form).
 
 #### Wrist-velocity attribution (2026-12-03) — three layers, one DART bug
 
@@ -622,8 +627,9 @@ DART for everything, or re-blame the gains for the DART bug:
    [200,20,5,2] (residual wrist velocity magnitude ≤ 0.5 vs
    shoulder/elbow — genuine jitter, not a limit cycle).
 3. **Plant realism, working as designed (not a fault).** The two-mass
-   modes (34.5/54.9 Hz on J1–3 with the extracted k₀; the wrist modes are
-   moot — l0), rotor thrash under bang-bang torque, and
+   modes (34.5/54.9 Hz on J1–3 with the extracted k₀; the wrist pair at
+   ~345/359 Hz is live again since the wrists returned to L2,
+   2026-12-11), rotor thrash under bang-bang torque, and
    stick/slip chatter are the model doing its job — they are simply
    loudest on the wrists because every effect scales as 1/I. ONE
    EXCEPTION: the wrist_3 runaway cycle (rotor at 3× rated motor speed,
@@ -650,10 +656,9 @@ instances):
    whatever value is set. The limit is now **1e6 rad/s on the J1–3
    joints**: no real transient can reach it (the excitation kicks are
    bounded by the plugin's ±80 Nm flexspline clamp ≈ 16 rad/s per step on
-   the lightest link), so the relay can never engage there. The three
-   wrist joints run `l0` and carry the vendor 3.14 limit as DART-side
-   realism — with full URDF damping and calm servo gains they never reach
-   it (2026-12-06).
+   the lightest link), so the relay can never engage there. All six
+   joints now carry 1e6 (2026-12-11 — the wrists returned to L2 at the
+   10 kHz world step; stable with vendor 3.14 limits too, then raised).
 3. **The unmasked mechanical cycle (the key 2026-12-03 finding).** With
    the phantom gone, wrist_3 (and only wrist_3) runs a REAL limit cycle
    at every gain setting (d=0 and P=10/i=1/d=0 both tested —
@@ -673,19 +678,19 @@ instances):
 
 **T6 outcome (final, 2026-12-06):**
 
-- **All three wrist joints run per-joint `model: l0`** (Stage-1-style
-  passthrough — no flexspline, no friction, no rotor; the servo drives
-  the DART joint directly). Started as wrist_3-only (2026-12-03);
-  extended to wrist_1/2 on 2026-12-06 after the drive-side protections
-  proved unable to stop the DART-driven overspeed on these joints. The l0
-  wrists carry vendor limits (effort 28 Nm, velocity 3.14 rad/s) and
-  full-Gnad URDF viscous damping; their velocity limiting follows the
-  servo spline clamp. Trade-off (accepted): the wrists lose the Stage-2
-  actuator realism — friction, windup, torque ripple, and the fault
-  signatures that depend on the motor-vs-joint divergence (gearbox wear,
-  C46A).
-- **J1–3 keep the full L2 cascade** with the URDF velocity limit at 1e6
-  (limiter unreachable). Their overspeed protection (the final form of
+- **The wrist joints ran per-joint `model: l0` 2026-12-03/06 — REVERSED
+  2026-12-11:** at the 10 kHz world step the wrists are STABLE under the
+  full L2 cascade, so all six joints run L2 again. The two wrist
+  blockers dissolved with the model changes: the flexspline-yield relay
+  disappeared with the yield-saturation removal (Octave parity), and the
+  limiter phantom cannot latch (the wrists were stable even at vendor
+  3.14 limits before all six were raised to 1e6). The l0 era's trade-off
+  (wrists without friction/windup/fault signatures) is thereby RETIRED.
+  Note: with the yield saturation removed, the URDF effort="28" on the
+  wrists now acts as a ±28 Nm vendor-rating clamp on the applied torque
+  (DART enforces it) — the effective backstop.
+- **All six joints keep the full L2 cascade** with the URDF velocity
+  limit at 1e6 (limiter unreachable everywhere). The overspeed protection (the final form of
   4a/4b): when |ω_m| > N·v_max (N·3.0 = 303 rad/s) the drive hard-switches
   the current reference — i_q* → 0, the previous i_q* redirects to the
   d-axis (`i_d* = old i_q*`, field weakening) — and a constant joint-side
@@ -1020,18 +1025,19 @@ Recorded optional feature (2026-12-01, not required for the twin):
   path would add regen braking and bus-energy realism; the current clamp
   is the accepted stand-in.
 
-- **Remove DART's velocity-limit mechanism (CLOSED 2026-12-06):** the
-  limiter's state clamp limit-cycles the light wrist joints (bang-bang
-  between the position limits at ~8.31 rad/s, zero transmitted wrench,
-  gain-immune) AND saturates the velocity REPORT at ±π on a physically
-  still joint (~500 Hz toggle; full characterization in the attribution
-  section). The `SetJointVelocityLimitsFeature` route is DEAD (no
-  plugin-accessible live engine in gz-sim 8). Final resolution: J1–3
-  carry 1e6 rad/s limits (limiter unreachable); the wrists run `l0`
-  passthrough with vendor 3.14 limits; the plugin publishes the TRUE
-  velocity (differentiated position, T6.1) and enforces overspeed on the
-  L2 joints via field weakening + a constant joint-side brake (T6.3 final
-  form — see the T6 outcome block).
+- **Remove DART's velocity-limit mechanism (CLOSED 2026-12-06, final
+  2026-12-11):** the limiter's state clamp limit-cycles the light wrist
+  joints (bang-bang between the position limits at ~8.31 rad/s, zero
+  transmitted wrench, gain-immune) AND saturates the velocity REPORT at
+  ±π on a physically still joint (~500 Hz toggle; full characterization
+  in the attribution section). The `SetJointVelocityLimitsFeature` route
+  is DEAD (no plugin-accessible live engine in gz-sim 8). Final
+  resolution: all six joints carry 1e6 rad/s limits (limiter
+  unreachable) and run the full L2 cascade (the wrists returned to L2 at
+  the 10 kHz world step, 2026-12-11); the plugin publishes the TRUE
+  velocity (differentiated position, T6.1); the overspeed enforcement
+  (field weakening + joint-side brake) is DISABLED 2026-12-10 for the
+  physics-engine A/B — see the T6 outcome block.
 
 Verification items to close during T2–T4 (each has a pointer above):
 
@@ -1047,9 +1053,9 @@ Verification items to close during T2–T4 (each has a pointer above):
   `controller_state`) to `bag_qos.yaml` when T3 re-records the baseline
   bags.
 - ~~Wrist damping partition — measured decision in T4~~ — RESOLVED
-  2026-12-06: the wrists run l0 with full-Gnad URDF damping
-  (1.26/1.59/1.39); J1–3 take their viscous from the plugin `pv` with the
-  URDF `<dynamics>` commented out.
+  2026-12-11: all six joints take their viscous from the plugin `pv`
+  (the URDF `<dynamics>` are commented out everywhere); the wrists
+  returned to L2 at the 10 kHz world step.
 
 #### Fallback — local gz_ros2_control patch (plan B, no waiting for upstream)
 

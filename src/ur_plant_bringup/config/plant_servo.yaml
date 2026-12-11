@@ -32,7 +32,7 @@ plant_servo:
     # passthrough joints, J1-3 against the L2 cascade.
     gains:
       shoulder_pan_joint: [6000.0, 600.0, 10.0, 1.0]
-      shoulder_lift_joint: [15000.0, 10000.0, 0.0, 1.0]
+      shoulder_lift_joint: [35000.0, 0.0, 0.0, 1.0]
       elbow_joint:         [6000.0, 4000.0, 0.0, 1.0]
       wrist_1_joint:       [150.0, 50.0, 0.0, 1.0]
       wrist_2_joint:       [100.0, 20.0, 0.0, 1.0]
