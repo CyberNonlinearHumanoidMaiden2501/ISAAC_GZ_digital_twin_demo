@@ -60,8 +60,6 @@ struct JointActuator
   double thM{0}, wM{0};        // rotor angle / velocity
   double intD{0}, intQ{0};     // PI integrators
   double vdPrev{0}, vqPrev{0}; // one-sample computation delay
-  double tauFsFilt{0};         // Maxwell spring-force state, Nm (T6.3)
-  double tauFsG{0.0032};       // spring relaxation time, s (T6.3)
   bool rotorInit{false};
   // --- observed / published ---
   double tauEm{0}, tauFs{0}, tauBrake{0}, tauJ{0};
@@ -122,15 +120,15 @@ private:
                    double _wJ, BusState &_bus);
 
   /// One RK4 step of the electrical + rotor ODE (l2). State order:
-  /// [id, iq, thM, wM, tauFsFilt].
-  static std::array<double, 5> RK4Electrical(const JointActuator &_j,
-      const std::array<double, 5> &_x, double _vd, double _vq,
+  /// [id, iq, thM, wM].
+  static std::array<double, 4> RK4Electrical(const JointActuator &_j,
+      const std::array<double, 4> &_x, double _vd, double _vq,
       double _thJ, double _wJ, double _dt);
 
   /// One RK4 step of the rotor + flexspline ODE only (l1). State order:
-  /// [thM, wM, tauFsFilt].
-  static std::array<double, 3> RK4Mechanical(const JointActuator &_j,
-      const std::array<double, 3> &_x, double _tauEm,
+  /// [thM, wM].
+  static std::array<double, 2> RK4Mechanical(const JointActuator &_j,
+      const std::array<double, 2> &_x, double _tauEm,
       double _thJ, double _wJ, double _dt);
 
   std::vector<JointActuator> joints_;

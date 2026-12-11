@@ -14,6 +14,12 @@
 > (the PWM switching frequency — the plugin's internal sub-steps are
 > removed); the T6.3 drive-side speed enforcement is DISABLED pending the
 > physics-engine decision.
+> 2026-12-11: Octave parity — the flexspline torque follows `two_mass.m`
+> exactly (the Maxwell bandwidth filter and the yield saturation are
+> removed) and the joint friction is the Octave form (pC·tanh(ω/ε) + pv·ω,
+> ε = 1e-3; the stiction/Stribeck mechanism is disabled — its
+> velocity-band switching injected noise); ζ = 0.15. A 1 kHz world detour
+> was tried and reverted the same day.
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
 > — finished 2026-10-31.
@@ -50,7 +56,15 @@
   (`dt_ = 1/fsw` = the world step). The velocity EMA was retuned
   (vel_alpha 0.09 — same ~1.5 ms time constant). The drive-side speed
   enforcement (T6.3) is DISABLED while the physics-engine question is
-  open.
+  open. (A 1 kHz world detour was tried and reverted on 2026-12-11.)
+- **Octave parity for the flexspline + friction (decided 2026-12-11):**
+  the plugin torque now follows `two_mass.m` exactly — τ_fs = k₀φ + k₂φ³
+  + d·φ̇ (the Maxwell bandwidth filter and the yield saturation are
+  removed; `tau_fs_max` in the config is now vestigial, and the φ guards
+  ±0.5 rad are the only torque bound) — and the joint friction is the
+  Octave form pC·tanh(ω/ε) + pv·ω with ε = 1e-3 (the stiction/Stribeck
+  mechanism is disabled: its velocity-band switching injected noise;
+  rest poses are now held by the servo alone).
 - **Friction lives in the plugin in physical Nm**; the unitless URDF friction is
   neutralized while the plugin is active.
 - **FTS noise: vendor-conservative worst case** as default; literature model
@@ -389,9 +403,9 @@ every boundary. The plugin lives in `ur_plant_world` (namespace
   URDF dynamics are now removed (an empty `<dynamics/>` is invalid URDF —
   the elements were deleted, not emptied). (2) The literature Coulomb
   smoothing ε = 1e-3 produces a persistent low-speed limit cycle in the
-  1 kHz DART exchange; the default is now ε = 0.05 rad/s (Coulomb character
-  preserved; the world now runs at 10 kHz — 2026-12-10 — so ε is worth
-  revisiting), with the hunting behavior and a stiction-aware (Lugre) fix
+  1 kHz DART exchange; ε is back at the literature 1e-3 (2026-12-11,
+  Octave parity — the 0.05 was the exchange workaround, watch for the
+  hunting again), with the hunting behavior and a stiction-aware (Lugre) fix
   documented in `plant_config.yaml`. Deferred to the validation stage: the
   open-loop terminal-velocity and regen-to-55 scenarios in Gazebo — the arm
   is dynamically coupled (huge pose-dependent pan inertia, 24 Hz rotor
@@ -464,8 +478,8 @@ step data (recorded as the refinement path).
 3. **Gain procedure per joint.** Raise P until the step shows ~10–20 %
    overshoot or the torque trace shows the 34.5/54.9 Hz mode ringing (the
    resonance is the ceiling — back off ~30 % if either appears). Add I for
-   zero steady-state error (watch for low-frequency hunting — the ε = 0.05
-   smoothing should keep it clean). Add D only if the overshoot cannot be
+   zero steady-state error (watch for low-frequency hunting — the ε =
+   1e-3 smoothing may hunt, 2026-12-11). Add D only if the overshoot cannot be
    tamed by P/I — the effort channel is noisy (500 Hz quantized PID), and
    excessive D excites the resonance directly.
 4. **Saturation check.** During the largest planned move, watch
@@ -525,7 +539,8 @@ tolerances trace to a platform-level anomaly, NOT to the plant:
   limit-cycles them at the limit. The limiter is DART-internal — not
   reachable from the plugin.
 - **Interim workarounds (in the plant).** (1) Stiction stick regime in
-  the actuator friction (static ≈ 1.3× Coulomb, Stribeck roll-off) so
+  the actuator friction (static ≈ 1.3× Coulomb, Stribeck roll-off —
+  DISABLED 2026-12-11, the friction now follows the Octave form) so
   rest poses hold like a real gearbox; (2) NaN guards (windup ±0.5 rad,
   currents ±200 A, non-finite reset) so no state can poison the physics;
   (3) **engine-side damping partition** — the three wrist joints carry
@@ -545,8 +560,9 @@ tolerances trace to a platform-level anomaly, NOT to the plant:
 **Final resolution (2026-12-06):** see the T6 record below — the wrists
 run `l0`; J1–3 keep the full L2 cascade with the URDF velocity limit at
 1e6 (limiter unreachable). The interim workarounds above are superseded:
-the l0 wrists carry full-Gnad URDF damping and vendor limits (effort
-28 Nm, velocity 3.14); stiction remains in the plugin for the L2 joints.
+  the l0 wrists carry full-Gnad URDF damping and vendor limits (effort
+  28 Nm, velocity 3.14); stiction is DISABLED in the plugin (2026-12-11 —
+  the friction follows the Octave form).
 
 #### Wrist-velocity attribution (2026-12-03) — three layers, one DART bug
 
@@ -665,8 +681,8 @@ instances):
   low-pass and the Maxwell spring either destabilized the two-mass modes
   or slowed the relay without shrinking it. Removing the relay element
   (the flexspline) for the affected joints is the only provably stable
-  option. The Maxwell code remains a dormant config knob
-  (`fs_bandwidth: 500` — effectively stiff).
+  option. The Maxwell code was REMOVED 2026-12-11 (Octave parity — see
+  the design decisions).
 - **Verification (2026-12-03, wrist_3):** hold velocity std 0.029 rad/s
   (was ~43), effort ±0.2 Nm (was pinned ±28), `joint_step.py` 0.1 rad →
   `error_code=0`. The 2.4 tuned gains were then applied across the board

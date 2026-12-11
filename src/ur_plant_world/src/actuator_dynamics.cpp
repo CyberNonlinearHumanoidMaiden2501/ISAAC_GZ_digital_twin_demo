@@ -180,16 +180,11 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
     velAlpha_ = act["vel_alpha"].as<double>();
   double kvM = 0.01;
   double brakeMaxM = 1.0;
-  double tauFsG = 0.0032;
   if (act["speed_limit"])
   {
     kvM = act["speed_limit"]["k_vm"].as<double>();
     brakeMaxM = act["speed_limit"]["brake_max_m"].as<double>();
     derateBand_ = act["speed_limit"]["derate_band"].as<double>();
-    const double fsBw = act["speed_limit"]["fs_bandwidth"]
-                            ? act["speed_limit"]["fs_bandwidth"].as<double>()
-                            : 50.0;
-    tauFsG = 1.0 / (2.0 * 3.14159265358979323846 * fsBw);
   }
 
   for (auto &j : joints_)
@@ -233,7 +228,6 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
     j.wmMax = j.N * j.vMax;
     j.kvM = kvM;
     j.brakeMaxM = brakeMaxM;
-    j.tauFsG = tauFsG;
   }
   return true;
 }
@@ -312,7 +306,10 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     return;  // passthrough: the command flows to the physics unchanged
   }
 
-  // Pre-read commands (effort override wins over the JTC) and DART state.
+  // Pre-read commands and DART state. The command is the servo's effort
+  // override (gz topic, NaN = passthrough to JointForceCmd); the
+  // JointForceCmd component read stays as the NaN fallback and for the
+  // l0 passthrough — gz_ros2_control is gone, so nothing else writes it.
   std::vector<double> cmd(joints_.size()), thJ(joints_.size()),
       wJ(joints_.size());
   for (std::size_t i = 0; i < joints_.size(); ++i)
@@ -348,9 +345,9 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
   bus_.Vdc += (pSrc - pTotal) / bus_.Vdc / bus_.C * dt_;
   bus_.Vdc = std::min(std::max(bus_.Vdc, 0.0), bus_.Vclamp);
 
-    // Resolved torque + measurement, then apply to the joint and publish.
-    for (std::size_t i = 0; i < joints_.size(); ++i)
-    {
+  // Resolved torque + measurement, then apply to the joint and publish.
+  for (std::size_t i = 0; i < joints_.size(); ++i)
+  {
     auto &j = joints_[i];
     if (j.model == "l0")
     {
@@ -396,35 +393,38 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     // poison the physics engine).
     const double phiC = std::clamp(phi, -0.5, 0.5);
     const double phiDotC = std::clamp(phiDot, -50.0, 50.0);
-    // Flexspline torque: the Maxwell-filtered spring force (state
-    // tauFsFilt, integrated each PreUpdate — the gear's structural
-    // bandwidth, T6.3) plus the instantaneous modal damping. The Maxwell
-    // element is passive and consistent between the rotor EOM and the
-    // torque applied to the link — no Newton violation, no relay.
-    j.tauFs = j.tauFsFilt + j.d * phiDotC;
+    // Flexspline torque — the Octave two_mass.m form (2026-12-11): the
+    // raw stiffening spring plus the modal damping, applied identically
+    // here and in the rotor EOM. The Maxwell bandwidth filter and the
+    // yield saturation are removed (the filter was dormant; the yield was
+    // a plugin-side extra the Octave reference never had — the phiC/
+    // phiDotC guards above remain the sanity bounds).
+    j.tauFs = j.k0 * phiC + j.k2 * phiC * phiC * phiC + j.d * phiDotC;
+
+    // Joint friction — the Octave two_mass.m form (2026-12-11): smoothed
+    // Coulomb + viscous, no stiction/Stribeck. The stick regime below is
+    // commented out: its velocity-band switching injected noise into the
+    // resolved torque (user observation 2026-12-11). The smoothed form
+    // has no static friction, so rest poses are held by the servo alone.
+    const double fric = j.pC * std::tanh(wJ[i] / j.eps) + j.pv * wJ[i];
     // Stribeck stiction with a proper stick regime: below the breakaway
     // velocity the friction BALANCES the spring torque up to the static
     // limit (otherwise the light wrist joints free-drift at rest — the
     // smoothed Coulomb alone has no static friction); above it, the
     // classic Stribeck roll-off to the Coulomb level.
-    const double pCs = stictionRatio_ * j.pC;
-    double fric;
-    if (std::abs(wJ[i]) < stictionVs_)
-    {
-      fric = std::clamp(j.tauFs, -pCs, pCs);
-    }
-    else
-    {
-      const double stribeck =
-          j.pC + (pCs - j.pC) *
-                     std::exp(-(wJ[i] / stictionVs_) * (wJ[i] / stictionVs_));
-      fric = stribeck * std::tanh(wJ[i] / j.eps) + j.pv * wJ[i];
-    }
-      // The reported joint velocity is left to the physics (gz_ros2_control
-      // reads the physics API, not this component — a write here could not
-      // reach it). The velocity-limit garbage it produced for the light
-      // joints is prevented at the source: the stick regime below keeps
-      // the joints from drifting into the DART velocity limiter.
+    //const double pCs = stictionRatio_ * j.pC;
+    //double fric;
+    //if (std::abs(wJ[i]) < stictionVs_)
+    //{
+    //  fric = std::clamp(j.tauFs, -pCs, pCs);
+    //}
+    //else
+    //{
+    //  const double stribeck =
+    //      j.pC + (pCs - j.pC) *
+    //                 std::exp(-(wJ[i] / stictionVs_) * (wJ[i] / stictionVs_));
+    //  fric = stribeck * std::tanh(wJ[i] / j.eps) + j.pv * wJ[i];
+    //}
       j.tauJ = j.tauFs - fric - j.tauBrake;  // tauBrake inert while the
                                              // T6.3 brake is disabled
 
@@ -445,7 +445,6 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
       j.wM = j.N * wJ[i];
       j.tauEm = 0.0;
       j.tauFs = 0.0;
-      j.tauFsFilt = 0.0;
       j.tauJ = 0.0;
     }
 
@@ -512,11 +511,10 @@ double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
   {
     // Two-mass without the electrical stage: tau_em = tau_m*.
     j.tauEm = tauMStar;
-    std::array<double, 3> x{j.thM, j.wM, j.tauFsFilt};
+    std::array<double, 2> x{j.thM, j.wM};
     x = RK4Mechanical(j, x, j.tauEm, _thJ, _wJ, dt_);
     j.thM = x[0];
     j.wM = x[1];
-    j.tauFsFilt = x[2];
     return 0.0;  // no electrical power in l1
   }
 
@@ -582,7 +580,7 @@ double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
                     ec * std::sin(thE + kTwoPiOver3));
 
   // Electrical + rotor ODE, one RK4 step.
-  std::array<double, 5> x{j.id, j.iq, j.thM, j.wM, j.tauFsFilt};
+  std::array<double, 4> x{j.id, j.iq, j.thM, j.wM};
   x = RK4Electrical(j, x, vd, vq, _thJ, _wJ, dt_);
   // Drive peak-current limit: the back-EMF of a free-spinning rotor far
   // exceeds the bus, and the model has no diode-regen path — the real
@@ -591,37 +589,27 @@ double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
   j.iq = std::clamp(x[1], -j.iMax, j.iMax);
   j.thM = x[2];
   j.wM = x[3];
-  j.tauFsFilt = x[4];
   j.tauEm = 1.5 * j.p * j.lambda * j.iq;
   return 1.5 * (vd * j.id + vq * j.iq);  // electrical power drawn
 }
 
-std::array<double, 5> ActuatorDynamics::RK4Electrical(
-    const JointActuator &j, const std::array<double, 5> &x,
+std::array<double, 4> ActuatorDynamics::RK4Electrical(
+    const JointActuator &j, const std::array<double, 4> &x,
     double _vd, double _vq, double _thJ, double _wJ, double _dt)
 {
-  auto deriv = [&](const std::array<double, 5> &s) {
+  auto deriv = [&](const std::array<double, 4> &s) {
     const double we = j.p * s[3];
     const double did = (_vd - j.R * s[0] + we * j.L * s[1]) / j.L;
     const double diq =
         (_vq - j.R * s[1] - we * j.L * s[0] - we * j.lambda) / j.L;
     const double phi = s[2] / j.N - _thJ;
     const double phiDot = s[3] / j.N - _wJ;
-    // Maxwell flexspline: the spring force s[4] relaxes toward the
-    // saturated raw spring with the time constant tauFsG (the gear's
-    // structural bandwidth — it cannot transmit ~500 Hz spring-force
-    // alternation; T6.3). The d*phiDot damping stays instantaneous, so
-    // the element is passive and cannot destabilize the two-mass modes.
-    const double tauSpringRaw = j.k0 * phi + j.k2 * phi * phi * phi;
-    const double tauSpringSat =
-        j.tauFsMax * std::tanh(tauSpringRaw / j.tauFsMax);
-    const double tauFs = s[4] + j.d * phiDot;
-    const double dTauFilt = (tauSpringSat - s[4]) / j.tauFsG;
+    // Flexspline torque — the Octave two_mass.m form (2026-12-11).
+    const double tauFs =
+        j.k0 * phi + j.k2 * phi * phi * phi + j.d * phiDot;
     const double tauEm = 1.5 * j.p * j.lambda * s[1];
-    // T6.3 4b — motor-side overspeed brake (the drive's speed limit,
-    // enforced at the rotor where the real drive acts): linear damping
-    // above wmMax, clamped. The rotor state is plugin-internal (no lag,
-    // no relay instability).
+    // T6.3 4b — motor-side overspeed brake (DISABLED 2026-12-10 for the
+    // physics-engine A/B; re-enable by un-commenting the block below).
     double tauBrakeM = 0.0;
     //if (std::abs(s[3]) > j.wmMax)
     //  tauBrakeM =
@@ -631,39 +619,32 @@ std::array<double, 5> ActuatorDynamics::RK4Electrical(
                         j.pCM * std::tanh(s[3] / j.eps) - j.pvM * s[3] -
                         tauBrakeM) /
                        j.Jm;
-    return std::array<double, 5>{did, diq, s[3], dwM, dTauFilt};
+    return std::array<double, 4>{did, diq, s[3], dwM};
   };
   const auto k1 = deriv(x);
   const auto k2 = deriv({x[0] + _dt / 2 * k1[0], x[1] + _dt / 2 * k1[1],
-                         x[2] + _dt / 2 * k1[2], x[3] + _dt / 2 * k1[3],
-                         x[4] + _dt / 2 * k1[4]});
+                         x[2] + _dt / 2 * k1[2], x[3] + _dt / 2 * k1[3]});
   const auto k3 = deriv({x[0] + _dt / 2 * k2[0], x[1] + _dt / 2 * k2[1],
-                         x[2] + _dt / 2 * k2[2], x[3] + _dt / 2 * k2[3],
-                         x[4] + _dt / 2 * k2[4]});
+                         x[2] + _dt / 2 * k2[2], x[3] + _dt / 2 * k2[3]});
   const auto k4 = deriv({x[0] + _dt * k3[0], x[1] + _dt * k3[1],
-                         x[2] + _dt * k3[2], x[3] + _dt * k3[3],
-                         x[4] + _dt * k3[4]});
+                         x[2] + _dt * k3[2], x[3] + _dt * k3[3]});
   return {x[0] + _dt / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]),
           x[1] + _dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]),
           x[2] + _dt / 6 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2]),
-          x[3] + _dt / 6 * (k1[3] + 2 * k2[3] + 2 * k3[3] + k4[3]),
-          x[4] + _dt / 6 * (k1[4] + 2 * k2[4] + 2 * k3[4] + k4[4])};
+          x[3] + _dt / 6 * (k1[3] + 2 * k2[3] + 2 * k3[3] + k4[3])};
 }
 
-std::array<double, 3> ActuatorDynamics::RK4Mechanical(
-    const JointActuator &j, const std::array<double, 3> &x,
+std::array<double, 2> ActuatorDynamics::RK4Mechanical(
+    const JointActuator &j, const std::array<double, 2> &x,
     double _tauEm, double _thJ, double _wJ, double _dt)
 {
-  auto deriv = [&](const std::array<double, 3> &s) {
+  auto deriv = [&](const std::array<double, 2> &s) {
     const double phi = s[0] / j.N - _thJ;
     const double phiDot = s[1] / j.N - _wJ;
-    // Maxwell flexspline (see RK4Electrical).
-    const double tauSpringRaw = j.k0 * phi + j.k2 * phi * phi * phi;
-    const double tauSpringSat =
-        j.tauFsMax * std::tanh(tauSpringRaw / j.tauFsMax);
-    const double tauFs = s[2] + j.d * phiDot;
-    const double dTauFilt = (tauSpringSat - s[2]) / j.tauFsG;
-    // T6.3 4b — motor-side overspeed brake (see RK4Electrical).
+    // Flexspline torque — the Octave two_mass.m form (2026-12-11).
+    const double tauFs =
+        j.k0 * phi + j.k2 * phi * phi * phi + j.d * phiDot;
+    // T6.3 4b — motor-side overspeed brake (DISABLED 2026-12-10).
     double tauBrakeM = 0.0;
     //if (std::abs(s[1]) > j.wmMax)
     //  tauBrakeM =
@@ -673,18 +654,14 @@ std::array<double, 3> ActuatorDynamics::RK4Mechanical(
                         j.pCM * std::tanh(s[1] / j.eps) - j.pvM * s[1] -
                         tauBrakeM) /
                        j.Jm;
-    return std::array<double, 3>{s[1], dwM, dTauFilt};
+    return std::array<double, 2>{s[1], dwM};
   };
   const auto k1 = deriv(x);
-  const auto k2 = deriv({x[0] + _dt / 2 * k1[0], x[1] + _dt / 2 * k1[1],
-                         x[2] + _dt / 2 * k1[2]});
-  const auto k3 = deriv({x[0] + _dt / 2 * k2[0], x[1] + _dt / 2 * k2[1],
-                         x[2] + _dt / 2 * k2[2]});
-  const auto k4 = deriv({x[0] + _dt * k3[0], x[1] + _dt * k3[1],
-                         x[2] + _dt * k3[2]});
+  const auto k2 = deriv({x[0] + _dt / 2 * k1[0], x[1] + _dt / 2 * k1[1]});
+  const auto k3 = deriv({x[0] + _dt / 2 * k2[0], x[1] + _dt / 2 * k2[1]});
+  const auto k4 = deriv({x[0] + _dt * k3[0], x[1] + _dt * k3[1]});
   return {x[0] + _dt / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]),
-          x[1] + _dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]),
-          x[2] + _dt / 6 * (k1[2] + 2 * k2[2] + 2 * k3[2] + k4[2])};
+          x[1] + _dt / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])};
 }
 }  // namespace ur_plant_world
 

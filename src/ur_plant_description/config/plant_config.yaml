@@ -132,9 +132,13 @@ actuator:
   # sampled average + 12-bit ADC + bias; ripple is an optional synthetic
   # injection with the analytic statistics (never affects dynamics).
   sense: {I_range: 30.0, bias: 0.02, ripple_on: false}
-  # Stiction (the smoothed Coulomb alone has no static friction — the light
-  # wrist joints free-drift at rest without it): static friction ~ratio x
-  # Coulomb with a Stribeck roll-off at velocity vs. [E] values.
+  # Stiction — DISABLED in the plugin 2026-12-11 (the stick/Stribeck
+  # mechanism is commented out in the resolved-torque stage; its velocity-
+  # band switching injected noise). The plugin now uses the Octave
+  # two_mass.m friction form (smoothed Coulomb + viscous) only. Keys kept
+  # for re-enabling. Historical note: static friction ~ratio x Coulomb
+  # with a Stribeck roll-off at velocity vs [E] — the light wrist joints
+  # free-drift at rest without it (they now run l0 anyway).
   stiction: {ratio: 1.3, vs: 0.01}
   # Joint-velocity observation (T6.1, 2026-12-03): differentiated from
   # the ECM position with light EMA smoothing (alpha) — the ECM
@@ -157,13 +161,10 @@ actuator:
   #    reference-scaling derating were superseded — they could not stop
   #    DART-driven link overspeed on the wrists. k_vm/derate_band remain
   #    in the config but are unused by the switch-style logic.)
-  #  - flexspline SPRING torque bandwidth: first-order lag at
-  #    fs_bandwidth Hz on the k0*phi + k2*phi^3 force (the d*phiDot
-  #    damping stays unfiltered — a passive viscoelastic arrangement).
-  #    Kept dormant at 500 Hz (effectively stiff); a lower corner slowed
-  #    the wrist relay without shrinking it and destabilized the modes.
-  speed_limit: {k_vm: 0.01, brake_max_m: 1.0, derate_band: 14.0,
-                fs_bandwidth: 500.0}
+  #  - (the flexspline SPRING torque bandwidth filter — the Maxwell
+  #    element — was REMOVED 2026-12-11: the torque now follows the
+  #    Octave two_mass.m form exactly.)
+  speed_limit: {k_vm: 0.01, brake_max_m: 1.0, derate_band: 14.0}
   # NOTE (2026-12-06) on the joint viscous split: J1-3 take their viscous
   # from the plugin pv (the URDF <dynamics> is commented out for those
   # joints); the three wrists run model: l0 (no plugin friction), so their
@@ -172,12 +173,13 @@ actuator:
   # limits: 1e6 on J1-3 (DART's velocity limiter is a latching relay —
   # unreachable there; see the stage-2 plan's T6 record), vendor 3.14 on
   # the l0 wrists (with full damping they never reach it).
-  # NOTE on the per-joint `eps` (Coulomb smoothing width): the literature
-  # value 1e-3 rad/s reproduces low-speed stick-slip hunting in the 1 kHz
-  # discrete loop (a real phenomenon, amplified by the DART exchange); the
-  # default 0.05 rad/s keeps the Coulomb character (tanh ~ 1 at terminal
-  # velocities) without the limit cycle. A stiction-aware model (Lugre) is
-  # the proper long-term fix, alongside asymmetric Coulomb.
+  # NOTE on the per-joint `eps` (Coulomb smoothing width): set to the
+  # literature value 1e-3 (2026-12-11, Octave parity — user decision). The
+  # earlier default 0.05 rad/s was a DART-exchange workaround (the 1e-3
+  # tanh reproduced a low-speed stick-slip limit cycle in the 1 kHz
+  # discrete loop); with the stiction mechanism disabled, watch for that
+  # hunting again. A stiction-aware model (Lugre) is the proper long-term
+  # fix, alongside asymmetric Coulomb.
   joints:
     # J1-3: TBM2G-06826 winding D; wrists: TBM2G-05008 winding C.
     # Flexspline stiffness [L]: k0 = 4.7e4 Nm/rad, k2 = 1.8e10 Nm/rad^3 —
@@ -194,27 +196,27 @@ actuator:
     shoulder_pan_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 40.9,
-       pC: 8.58, pv: 13.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
+       pC: 8.58, pv: 13.9, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0}
     shoulder_lift_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 40.9,
-       pC: 12.94, pv: 8.9, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
+       pC: 12.94, pv: 8.9, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0}
     elbow_joint:
       {p: 10, R: 0.1085, L: 0.000145, Kt: 0.1011, Jm: 0.000064, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 40.9,
-       pC: 9.56, pv: 8.92, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0}
+       pC: 9.56, pv: 8.92, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0}
     wrist_1_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 6.25,
-       pC: 2.24, pv: 1.26, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0, model: l0}
+       pC: 2.24, pv: 1.26, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0, model: l0}
     wrist_2_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 6.25,
-       pC: 2.08, pv: 1.59, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0, model: l0}
+       pC: 2.08, pv: 1.59, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0, model: l0}
     wrist_3_joint:
       {p: 7, R: 0.1725, L: 0.00016, Kt: 0.0608, Jm: 0.000012, N: 101,
        k0: 47000.0, k2: 1.8e10, d: 6.25,
-       pC: 2.13, pv: 1.39, pv_m: 0.0, pC_m: 0.0, eps: 0.05, v_max: 3.0,
+       pC: 2.13, pv: 1.39, pv_m: 0.0, pC_m: 0.0, eps: 1e-3, v_max: 3.0,
        model: l0}
       # The three wrist joints run model: l0 — per-joint override
       # (T6, 2026-12-03/06): the light wrist links sustain a
