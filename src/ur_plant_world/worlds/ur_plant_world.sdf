@@ -7,7 +7,7 @@
     <world name="ur_plant">
         <physics name="0.1ms" type="dartsim">
             <max_step_size>0.0001</max_step_size>
-            <real_time_factor>1.0</real_time_factor>
+            <real_time_factor>0.5</real_time_factor>
             <real_time_update_rate>10000</real_time_update_rate>
         </physics>
 
