@@ -119,10 +119,11 @@ Octave form with the extracted k₀/k₂ (ζ = 0.15); the friction is the
 Octave form with ε = 1e-3.
 
 **Still to do:**
-- **Speed enforcement re-decision** — the drive-side protections
-  (derating + field weakening + joint brake) are DISABLED (2026-12-10);
-  decide whether to re-enable them for the L2 joints now that the wrists
-  are back, or leave speed limiting to the servo spline clamp.
+- **Speed enforcement — RESOLVED (2026-12-12):** the drive-side
+  protections (derating + field weakening + joint brake) were removed
+  from the plugin; the real controller limits speed through planning and
+  safety, and normal limiting is the commanded-velocity clamp. See
+  [`controller_architecture.md`](controller_architecture.md) §7.
 - **Re-validate the servo gains** after the model changes (extracted
   stiffness, ζ = 0.15, friction simplification, ε = 1e-3) — the 2.4 gains
   were tuned against an earlier plant; shoulder_lift has already moved to

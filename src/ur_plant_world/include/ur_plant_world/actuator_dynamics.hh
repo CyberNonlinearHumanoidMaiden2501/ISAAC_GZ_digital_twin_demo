@@ -49,10 +49,6 @@ struct JointActuator
   double k0{0}, k2{0}, d{0}, pC{0}, pv{0}, pvM{0}, pCM{0}, eps{1e-3};
   double iMax{20.0};     // drive peak phase current, A [E]
   double tauFsMax{400.0};  // flexspline yield clamp, Nm [E] HD peak class
-  double vMax{3.1416};   // vendor velocity limit, rad/s joint side (T6.3)
-  double wmMax{317.0};   // N * vMax — rotor derating threshold (derived)
-  double kvM{0.01};      // motor-side overspeed brake gain, Nm per rad/s (T6.3)
-  double brakeMaxM{1.0}; // motor-side brake torque clamp, Nm (T6.3)
   double Rhat{0}, Lhat{0}, Kthat{0}, lambdahat{0};   // controller belief
   double kp{0}, ki{0};                                // current-loop gains
   // --- state (motor side; the link side lives in DART) ---
@@ -62,7 +58,7 @@ struct JointActuator
   double vdPrev{0}, vqPrev{0}; // one-sample computation delay
   bool rotorInit{false};
   // --- observed / published ---
-  double tauEm{0}, tauFs{0}, tauBrake{0}, tauJ{0};
+  double tauEm{0}, tauFs{0}, tauJ{0};
   double idMeasured{0}, iqMeasured{0};
   // --- joint-side observation (10 kHz) ---
   // Velocity is DIFFERENTIATED from the ECM position, never read from the
@@ -137,7 +133,6 @@ private:
   double stictionRatio_{1.3};   // static friction = ratio * Coulomb [E]
   double stictionVs_{0.01};     // Stribeck velocity, rad/s [E]
   double velAlpha_{0.5};        // EMA alpha for the differentiated velocity
-  double derateBand_{31.4};     // rotor derating band, rad/s motor side (T6.3)
   std::string actuatorModel_{"l2"};
   bool sdfModelSet_{false};   // SDF/URDF <actuator_model> wins over the yaml
   double wc_{2.0 * 3.14159265358979323846 * 500.0};  // rad/s (2*pi*500)

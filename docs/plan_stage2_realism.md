@@ -12,6 +12,8 @@
 > [`wrist_joint_saga.md`](wrist_joint_saga.md). Session narratives:
 > [`handoff_2026-12-03.md`](handoff_2026-12-03.md),
 > [`handoff_2026-12-12.md`](handoff_2026-12-12.md).
+> Controller architecture (the controller/plant split and the torque-based
+> servo): [`controller_architecture.md`](controller_architecture.md).
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
 > — finished 2026-10-31.
@@ -44,12 +46,17 @@
   (wrists — the vendor-rating torque clamp DART enforces on the applied
   torque, now that the yield saturation is removed).
 - **World rate 10 kHz (decided 2026-12-10):** the world runs at the PWM
-  switching frequency (0.1 ms step, RTF 1.0) and the actuator plugin
-  integrates once per PreUpdate — the internal sub-step loop is removed
-  (`dt_ = 1/fsw` = the world step). The velocity EMA was retuned
-  (vel_alpha 0.09 — same ~1.5 ms time constant). The drive-side speed
-  enforcement (T6.3) is DISABLED while the physics-engine question is
-  open. (A 1 kHz world detour was tried and reverted on 2026-12-11.)
+  switching frequency (0.1 ms step, RTF 0.5 — lowered from 1.0 on
+  2026-12-12 for smooth wall-clock execution; the dynamics are unchanged)
+  and the actuator plugin integrates once per PreUpdate — the internal
+  sub-step loop is removed (`dt_ = 1/fsw` = the world step). The velocity
+  EMA was retuned (vel_alpha 0.09 — same ~1.5 ms time constant). The
+  drive-side speed enforcement (T6.3) was REMOVED from the plugin
+  2026-12-12 — the real controller limits speed through planning and
+  safety, not drive derating; normal limiting is the commanded-velocity
+  clamp, plus the electrical envelope. See
+  [`controller_architecture.md`](controller_architecture.md) §7. (A 1 kHz
+  world detour was tried and reverted on 2026-12-11.)
 - **Octave parity for the flexspline + friction (decided 2026-12-11):**
   the plugin torque now follows `two_mass.m` exactly — τ_fs = k₀φ + k₂φ³
   + d·φ̇ (the Maxwell bandwidth filter and the yield saturation are

@@ -178,14 +178,6 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
   }
   if (act["vel_alpha"])
     velAlpha_ = act["vel_alpha"].as<double>();
-  double kvM = 0.01;
-  double brakeMaxM = 1.0;
-  if (act["speed_limit"])
-  {
-    kvM = act["speed_limit"]["k_vm"].as<double>();
-    brakeMaxM = act["speed_limit"]["brake_max_m"].as<double>();
-    derateBand_ = act["speed_limit"]["derate_band"].as<double>();
-  }
 
   for (auto &j : joints_)
   {
@@ -214,7 +206,6 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
       j.model = c["model"].as<std::string>();
     j.iMax = iMax;
     j.tauFsMax = act["tau_fs_max"][j.name].as<double>();
-    j.vMax = c["v_max"].as<double>();
 
     // Derived values (as in the Octave reference).
     j.lambda = j.Kt / (1.5 * j.p);
@@ -225,9 +216,6 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
     j.lambdahat = j.Kthat / (1.5 * j.p);
     j.kp = j.Lhat * wc_;
     j.ki = j.Rhat * wc_;
-    j.wmMax = j.N * j.vMax;
-    j.kvM = kvM;
-    j.brakeMaxM = brakeMaxM;
   }
   return true;
 }
@@ -351,13 +339,12 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     auto &j = joints_[i];
     if (j.model == "l0")
     {
-      // Per-joint l0 passthrough (wrist_3 — T6.3): no flexspline, no
-      // friction, no rotor state — the command goes straight to DART
-      // (Stage-1 behavior for this joint). The light wrist_3 link
-      // sustains a flexspline-clamp relay hunting cycle under the full
-      // L2 model (v = tau_fs_max / viscous ≈ 43 rad/s — see the stage-2
-      // plan's T6 record); l0 removes the relay element entirely. The
-      // joint-side state publishing above is shared by all models.
+      // Per-joint l0 passthrough: no flexspline, no friction, no rotor
+      // state — the command goes straight to DART (Stage-1 behavior for
+      // this joint). No joint runs l0 today (the wrists returned to L2
+      // on 2026-12-11); the per-joint override stays available for A/B
+      // work. The joint-side state publishing above is shared by all
+      // models.
       j.tauFs = 0.0;
       j.tauJ = cmd[i];
       _ecm.SetComponentData<gz::sim::components::JointForceCmd>(
@@ -401,32 +388,31 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     // phiDotC guards above remain the sanity bounds).
     j.tauFs = j.k0 * phiC + j.k2 * phiC * phiC * phiC + j.d * phiDotC;
 
-    // Joint friction — the Octave two_mass.m form (2026-12-11): smoothed
-    // Coulomb + viscous, no stiction/Stribeck. The stick regime below is
-    // commented out: its velocity-band switching injected noise into the
-    // resolved torque (user observation 2026-12-11). The smoothed form
-    // has no static friction, so rest poses are held by the servo alone.
-    const double fric = j.pC * std::tanh(wJ[i] / j.eps) + j.pv * wJ[i];
-    // Stribeck stiction with a proper stick regime: below the breakaway
-    // velocity the friction BALANCES the spring torque up to the static
-    // limit (otherwise the light wrist joints free-drift at rest — the
-    // smoothed Coulomb alone has no static friction); above it, the
-    // classic Stribeck roll-off to the Coulomb level.
-    //const double pCs = stictionRatio_ * j.pC;
-    //double fric;
-    //if (std::abs(wJ[i]) < stictionVs_)
-    //{
-    //  fric = std::clamp(j.tauFs, -pCs, pCs);
-    //}
-    //else
-    //{
-    //  const double stribeck =
-    //      j.pC + (pCs - j.pC) *
-    //                 std::exp(-(wJ[i] / stictionVs_) * (wJ[i] / stictionVs_));
-    //  fric = stribeck * std::tanh(wJ[i] / j.eps) + j.pv * wJ[i];
-    //}
-      j.tauJ = j.tauFs - fric - j.tauBrake;  // tauBrake inert while the
-                                             // T6.3 brake is disabled
+    // Joint friction — Stribeck stiction with a proper stick regime,
+    // RE-ENABLED 2026-12-12 (step 0 of the controller work; see
+    // docs/controller_architecture.md). Below the breakaway velocity the
+    // friction BALANCES the spring torque up to the static limit
+    // (otherwise the light joints free-drift at rest — the smoothed
+    // Coulomb alone has no static friction); above it, the classic
+    // Stribeck roll-off to the Coulomb level. `stiction: {ratio, vs}` in
+    // plant_config.yaml sets the breakaway limit and the roll-off width.
+    // NOTE: against the current joint-side PID this reproduces the 1-2 Hz
+    // stick-slip cycle (handoff_2026-12-12 §2-3); it is the baseline the
+    // feedforward / torque-feedback controller work is built on.
+    const double pCs = stictionRatio_ * j.pC;
+    double fric;
+    if (std::abs(wJ[i]) < stictionVs_)
+    {
+      fric = std::clamp(j.tauFs, -pCs, pCs);
+    }
+    else
+    {
+      const double stribeck =
+          j.pC + (pCs - j.pC) *
+                     std::exp(-(wJ[i] / stictionVs_) * (wJ[i] / stictionVs_));
+      fric = stribeck * std::tanh(wJ[i] / j.eps) + j.pv * wJ[i];
+    }
+    j.tauJ = j.tauFs - fric;
 
     // Never hand the physics a non-finite state: reset the joint and
     // apply zero torque for this iteration.
@@ -522,25 +508,7 @@ double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
   // actual bus, one-sample computation delay.
   const double we = j.p * j.wM;
   double iqStar = tauMStar / j.Kthat;
-  double idStar = 0.0;
-  // T6.3 4a — rotor overspeed torque derating + joint-side brake:
-  // DISABLED 2026-12-10 for the physics-engine A/B (the drive-side speed
-  // enforcement is taken out of the loop while the engine question is
-  // open). The L2 joints now run with the plain current reference and no
-  // brake torque. Re-enable by un-commenting the block below.
-  //const double overspeed = std::abs(j.wM) - j.wmMax;
-  //if (overspeed > 0.0)
-  //{
-  //  // (the earlier reference/integrator-scaling derating is superseded)
-  //  idStar = iqStar;                 // field weakening: redirect to d-axis
-  //  iqStar = 0.0;                    // no q-current past N * v_max
-  //  j.tauBrake = j.brakeMaxM * j.N;  // constant joint-side brake, ~101 Nm
-  //}
-  //else
-  //{
-  //  j.tauBrake = 0.0;
-  //}
-  j.tauBrake = 0.0;  // inert while the T6.3 brake is disabled
+  double idStar = 0.0;  // no field weakening needed with these windings
   const double eD = idStar - j.id;
   const double eQ = iqStar - j.iq;
   j.intD += j.ki * eD * dt_;
@@ -608,16 +576,8 @@ std::array<double, 4> ActuatorDynamics::RK4Electrical(
     const double tauFs =
         j.k0 * phi + j.k2 * phi * phi * phi + j.d * phiDot;
     const double tauEm = 1.5 * j.p * j.lambda * s[1];
-    // T6.3 4b — motor-side overspeed brake (DISABLED 2026-12-10 for the
-    // physics-engine A/B; re-enable by un-commenting the block below).
-    double tauBrakeM = 0.0;
-    //if (std::abs(s[3]) > j.wmMax)
-    //  tauBrakeM =
-    //      std::clamp(-j.kvM * (s[3] - std::copysign(j.wmMax, s[3])),
-    //                 -j.brakeMaxM, j.brakeMaxM);
     const double dwM = (tauEm - tauFs / j.N -
-                        j.pCM * std::tanh(s[3] / j.eps) - j.pvM * s[3] -
-                        tauBrakeM) /
+                        j.pCM * std::tanh(s[3] / j.eps) - j.pvM * s[3]) /
                        j.Jm;
     return std::array<double, 4>{did, diq, s[3], dwM};
   };
@@ -644,15 +604,8 @@ std::array<double, 2> ActuatorDynamics::RK4Mechanical(
     // Flexspline torque — the Octave two_mass.m form (2026-12-11).
     const double tauFs =
         j.k0 * phi + j.k2 * phi * phi * phi + j.d * phiDot;
-    // T6.3 4b — motor-side overspeed brake (DISABLED 2026-12-10).
-    double tauBrakeM = 0.0;
-    //if (std::abs(s[1]) > j.wmMax)
-    //  tauBrakeM =
-    //      std::clamp(-j.kvM * (s[1] - std::copysign(j.wmMax, s[1])),
-    //                 -j.brakeMaxM, j.brakeMaxM);
     const double dwM = (_tauEm - tauFs / j.N -
-                        j.pCM * std::tanh(s[1] / j.eps) - j.pvM * s[1] -
-                        tauBrakeM) /
+                        j.pCM * std::tanh(s[1] / j.eps) - j.pvM * s[1]) /
                        j.Jm;
     return std::array<double, 2>{s[1], dwM};
   };
