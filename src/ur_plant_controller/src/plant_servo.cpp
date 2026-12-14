@@ -49,7 +49,7 @@
 #include <trajectory_msgs/msg/joint_trajectory.hpp>
 #include <yaml-cpp/yaml.h>
 
-namespace ur_plant_bringup
+namespace ur_plant_controller
 {
 namespace
 {
@@ -759,14 +759,14 @@ private:
   double latMin_{0.0}, latMax_{0.0}, latSum_{0.0};
   int latN_{0};
 };
-}  // namespace ur_plant_bringup
+}  // namespace ur_plant_controller
 
 int main(int argc, char **argv)
 {
   rclcpp::init(argc, argv);
   try
   {
-    rclcpp::spin(std::make_shared<ur_plant_bringup::PlantServo>());
+    rclcpp::spin(std::make_shared<ur_plant_controller::PlantServo>());
   }
   catch (const std::exception &e)
   {

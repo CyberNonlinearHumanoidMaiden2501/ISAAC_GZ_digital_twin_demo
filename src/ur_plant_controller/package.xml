@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>ur_plant_controller</name>
+  <version>0.0.0</version>
+  <description>Robot-side servo for the UR plant simulation (position setpoints in, motor torque reference out)</description>
+  <maintainer email="yutsin2501@gmail.com">Qingyu Geng</maintainer>
+  <license>Apache 2.0</license>
+  <author>Qingyu Geng</author>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <!-- Gazebo library deps are intentionally not listed here: they are resolved via
+       CMake find_package against the vendor prefixes (template pattern). -->
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>control_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>trajectory_msgs</depend>
+  <depend>yaml-cpp</depend>
+  <depend>ament_index_cpp</depend>
+  <depend>ur_plant_description</depend>
+
+  <test_depend>ament_lint_auto</test_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

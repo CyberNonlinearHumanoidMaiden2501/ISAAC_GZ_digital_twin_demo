@@ -10,13 +10,9 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>rclcpp</depend>
-  <depend>rclcpp_action</depend>
-  <depend>control_msgs</depend>
-  <depend>sensor_msgs</depend>
-  <depend>trajectory_msgs</depend>
-  <depend>yaml-cpp</depend>
-  <depend>ament_index_cpp</depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>sensor_msgs</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
 
   <exec_depend>controller_manager</exec_depend>
   <exec_depend>joint_state_broadcaster</exec_depend>
@@ -28,6 +24,7 @@
   <exec_depend>ur_controllers</exec_depend>
   <exec_depend>xacro</exec_depend>
 
+  <exec_depend>ur_plant_controller</exec_depend>
   <exec_depend>ur_plant_description</exec_depend>
   <exec_depend>ur_plant_sensors</exec_depend>
   <exec_depend>ur_plant_world</exec_depend>

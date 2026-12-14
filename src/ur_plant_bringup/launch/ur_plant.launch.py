@@ -45,7 +45,7 @@ ARGUMENTS = [
     ),
     DeclareLaunchArgument(
         "servo_config_file",
-        default_value=_real_share("ur_plant_bringup", "config", "plant_servo.yaml"),
+        default_value=_real_share("ur_plant_controller", "config", "plant_servo.yaml"),
         description="Path to the in-plant servo (plant_servo) configuration.",
     ),
     DeclareLaunchArgument(
@@ -162,7 +162,7 @@ def generate_launch_description():
     # actuator plugin is the only dynamic element. On = the 500 Hz PID,
     # the FollowJointTrajectory action and /joint_states republish.
     plant_servo_node = Node(
-        package="ur_plant_bringup",
+        package="ur_plant_controller",
         executable="plant_servo",
         name="plant_servo",
         output="both",

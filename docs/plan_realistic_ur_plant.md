@@ -57,7 +57,7 @@ ground truth on a separate topic for validation.
 The three existing `ros_gz_*` packages in `src/` are renamed copies of the official
 gazebosim `ros_gz_project_template` (package names `ros_gz_wheelchair_*`, the template's
 example C++ namespace still inside, plugin build targets commented out, content
-directories empty). They are repurposed and renamed, plus one new package:
+directories empty). They are repurposed and renamed, plus two new packages:
 
 ```
 src/
@@ -72,19 +72,24 @@ src/
 │   └── src/
 │       ├── actuator_dynamics.cpp     # motor lag, torque rate limit, saturation
 │       └── fault_injection.cpp       # mechanical/electrical faults + payload attach (links rclcpp)
+├── ur_plant_controller/              # (new 2026-12-14) robot-side servo
+│   ├── src/plant_servo.cpp           # position setpoints in, motor torque out
+│   └── config/plant_servo.yaml
 ├── ur_plant_bringup/                 # (from ros_gz_bringup) launch + ROS config
 │   ├── launch/ur_plant.launch.py     # superset of upstream ur_sim_control.launch.py
-│   └── config/ur_plant_controllers.yaml   # effort-mode JTC with per-joint PID gains
+│   └── config/                       # bridges, bag QoS
 └── ur_plant_sensors/                 # (new) ROS-side plant logic
     ├── srv/SetFault.srv              # {fault, joint, value} → {success, message}
     ├── src/plant_sensors.cpp         # encoder/IMU/tool-accel handling + sensor fault service
     └── scripts/inject_fault.py       # CLI helper for the fault services
 ```
 
-Dependency edges: `ur_plant_bringup` → the other three; `ur_plant_world` →
-`ur_plant_sensors` (for `SetFault.srv` only, while linking rclcpp to serve
-`/plant/mechanical_faults` directly, the same pattern `gz_ros2_control` uses);
-`ur_plant_description` → `ur_description` and `xacro` only.
+Dependency edges: `ur_plant_bringup` → the other four;
+`ur_plant_controller` → `ur_plant_description` (config lookup);
+`ur_plant_world` → `ur_plant_sensors` (for `SetFault.srv` only, while
+linking rclcpp to serve `/plant/mechanical_faults` directly, the same
+pattern `gz_ros2_control` uses); `ur_plant_description` →
+`ur_description` and `xacro` only.
 
 **Template fixes applied during the rename:** package.xml `<name>`s, CMake
 `project()`/`find_package`s/install destinations, hook filenames, the C++ namespace

@@ -12,8 +12,9 @@
 > [`wrist_joint_saga.md`](wrist_joint_saga.md). Session narratives:
 > [`handoff_2026-12-03.md`](handoff_2026-12-03.md),
 > [`handoff_2026-12-12.md`](handoff_2026-12-12.md).
-> Controller architecture (the controller/plant split and the torque-based
-> servo): [`controller_architecture.md`](controller_architecture.md).
+> Robot servo architecture (the servo/plant split; scope is the robot
+> servo below the `servoj` position stream):
+> [`controller_architecture.md`](controller_architecture.md).
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
 > — finished 2026-10-31.
@@ -563,13 +564,14 @@ Compatibility note worth remembering: the action stays at the EXACT name
 not API similarity, is what makes the existing clients (`example_move.py`,
 `joint_step.py`, the bagging workflow) work with zero changes.
 
-##### 1. `plant_servo` node (rclcpp, ~400 lines, `ur_plant_bringup`)
+##### 1. `plant_servo` node (rclcpp, `ur_plant_controller`)
 
-Placement: `src/ur_plant_bringup/src/plant_servo.cpp` + `config/plant_servo.yaml`.
-It replaces the controllers yaml and the controller_manager spawners that
-already live in that package, and sits next to its own config. New deps on
-`ur_plant_bringup`: rclcpp, control_msgs, sensor_msgs, gz-transport (the
-control path); `ur_plant_description` is already a dep (config lookup).
+Placement (since 2026-12-14): `src/ur_plant_controller/src/plant_servo.cpp`
++ `src/ur_plant_controller/config/plant_servo.yaml` — its own package, so
+the servo is separate from the launch/config package. Deps: rclcpp,
+rclcpp_action, control_msgs, sensor_msgs, trajectory_msgs, yaml-cpp,
+ament_index_cpp, gz-transport (the control path); `ur_plant_description`
+(config lookup).
 
 Control loop:
 
