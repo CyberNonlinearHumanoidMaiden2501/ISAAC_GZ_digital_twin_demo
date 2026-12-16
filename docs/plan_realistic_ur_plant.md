@@ -314,6 +314,10 @@ config fallbacks in `plant_config.yaml`):
   in `plant_config.yaml`, source R/L/k_t/k_e from
   the Kollmorgen TBM2G datasheets, and the Gnad per-joint friction table
   (obtained 2026-11-24). Detailed design: [`plan_stage2_realism.md`](plan_stage2_realism.md).
+  **Open finding (2026-12-16):** the actuator plugin's rotor/link split
+  coupling is linearly unstable on the light wrists (`octave/coupling_test/`);
+  fix chosen: symmetric old-old ordering (cheapest), implementation pending —
+  see [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 - **Stage 3 (validation):** smoke test modeled on upstream `test_gz.py` (launch
   headless, move, assert topics) + fault-signature checks (jam → velocity zero +
   effort spike; dropout → stale stamps; derate → larger tracking error).
@@ -336,6 +340,22 @@ config fallbacks in `plant_config.yaml`):
 
 ## Risks
 
+- **Rotor/link split coupling — OPEN FINDING (2026-12-16):** the actuator
+  plugin's current rotor/link ordering (rotor RK4 with the link frozen,
+  then `τ_fs` from the new rotor + old link) is linearly unstable at the
+  10 kHz step on the light wrists. Octave verification
+  (`octave/coupling_test/test_split_coupling.m`): the bare wrist_3
+  linearised case grows without bound (NaN with the stiffening term), and
+  with the stiction model + a perturbation ~2.85 rad/s rms — the same
+  order as the 2026-12-15 raw `JointVelocity` jitter (wrist_3 std 1.64 /
+  max 4.59 rad/s). The EMA-differentiated velocity hides it from the servo;
+  the plant state and raw encoder readings are contaminated. The
+  predictor-corrector / mid-step evaluation is stable (the symmetric
+  old-old ordering is also stable; the monolithic option removes the
+  split). Fix chosen (2026-12-16): symmetric old-old ordering (cheapest;
+  see the finding §5 for downsides and stability margins); implementation
+  pending — apply before the torque-feedback / feedforward work. Record:
+  [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 - PID/effort + current-loop tuning is empirical and happens in Stage 2 once the L2
   actuator exists; budget one tuning session; values will be refined against real
   data later.

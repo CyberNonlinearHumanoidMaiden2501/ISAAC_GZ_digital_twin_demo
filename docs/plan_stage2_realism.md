@@ -15,6 +15,11 @@
 > Robot servo architecture (the servo/plant split; scope is the robot
 > servo below the `servoj` position stream):
 > [`controller_architecture.md`](controller_architecture.md).
+> Open finding (2026-12-16): the rotor/link split coupling is linearly
+> unstable on the light wrists — the current plugin ordering is verified
+> unstable in Octave; fix chosen: symmetric old-old ordering, implementation
+> pending. Record:
+> [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
 > — finished 2026-10-31.
@@ -67,6 +72,32 @@
   mechanism is disabled — its stick phase fought the joint-side PID
   integral; the stick-slip analysis and the faithful re-enablement paths
   live in [`handoff_2026-12-12.md`](handoff_2026-12-12.md)).
+- **Flexspline coupling — active path and documented option:** the plant
+  keeps the plugin-side two-mass model (rotor integrated in the plugin,
+  link in DART, spring torque exchanged at the 10 kHz step) with the
+  EMA-differentiated joint velocity. The 2026-12-15 check confirmed the
+  ±π limiter junk is gone (limits 1e6) but raw ECM `JointVelocity` still
+  carries high-frequency link jitter on the light wrists (`wrist_3`
+  std 1.64 / max 4.59 rad/s vs EMA 0.094 / 0.32 at hold), so the EMA
+  stream stays. **Option (not adopted):** monolithic coupling — the
+  flexspline as a compliant joint in DART (two bodies per joint, implicit
+  spring/damping). Method, URDF/SDF examples and change list:
+  [`monolithic_flexspline_option.md`](monolithic_flexspline_option.md).
+- **Rotor/link split coupling — OPEN FINDING (2026-12-16):** the current
+  plugin ordering (`StepJoint` rotor RK4 with the link frozen, then `τ_fs`
+  from the new rotor + old link — Gauss-Seidel) is linearly unstable at
+  the 10 kHz step: the Octave verification (`octave/coupling_test/`) shows
+  unbounded growth on the bare wrist_3 (NaN with `k₂`), and with the
+  stiction model + a perturbation ~2.85 rad/s rms — the same order as the
+  2026-12-15 raw `JointVelocity` jitter (wrist_3 std 1.64 / max 4.59 rad/s).
+  The EMA-differentiated velocity hides it from the servo; the plant state
+  and the raw encoder readings are contaminated. Predictor-corrector /
+  mid-step evaluation is stable (also the symmetric old-old ordering; the
+  monolithic option removes the split). Fix chosen (2026-12-16): symmetric
+  old-old ordering (cheapest; see the finding §5 for downsides and stability
+  margins); implementation pending — apply before the torque-feedback /
+  feedforward tuning. Record:
+  [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 - **Friction lives in the plugin in physical Nm**; the unitless URDF friction is
   neutralized while the plugin is active.
 - **FTS noise: vendor-conservative worst case** as default; literature model
@@ -373,6 +404,39 @@ every boundary. The plugin lives in `ur_plant_world` (namespace
   (the yaml value silently overrode the A/B control run). The explicit
   constant-effort terminal-velocity check is deferred to 2.3, where the
   published state topics make the plugin-vs-Octave comparison mechanical.
+
+#### Finding — rotor/link split-coupling instability (2026-12-16)
+
+The actuator plugin's current rotor/link ordering (rotor RK4 with the
+link frozen, then `τ_fs` from the new rotor + old link) is linearly
+unstable at the 10 kHz step on the light wrists. Verified in Octave
+(`octave/coupling_test/test_split_coupling.m`): the bare wrist_3
+linearised case grows without bound (NaN with the stiffening term), and
+with the stiction model and a perturbation settles to ~2.85 rad/s rms —
+the same order as the 2026-12-15 raw `JointVelocity` jitter on wrist_3
+(std 1.64 / max 4.59 rad/s). The predictor-corrector / mid-step
+evaluation is stable in all cases; the symmetric old-old ordering is also
+stable; the monolithic option removes the split. Fix chosen (2026-12-16):
+symmetric old-old ordering (cheapest; see the finding §5 for downsides and
+stability margins); implementation pending — apply before the controller's
+torque-feedback / feedforward work. Full record:
+[`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
+
+#### Option — monolithic flexspline coupling (flexspline in DART)
+
+The active design keeps the two-mass model in the plugin (2.2). A
+documented alternative is to move the flexspline into DART: split each
+revolute joint into a reflected rotor body + a free motor joint and a
+compliant flex joint (spring `k₀` + damping `d` as SDF joint dynamics;
+DART applies joint springs/dampers implicitly in the articulated-inertia
+solve, removing the one-step explicit-coupling delay that produces the
+light-wrist jitter), leaving the plugin as the electrical drive. The full
+method — coordinate mapping, URDF/SDF examples, plugin and topic changes,
+FTS/l0/fault consequences, validation and risks — is in
+[`monolithic_flexspline_option.md`](monolithic_flexspline_option.md).
+Not adopted (2026-12-16): the EMA-differentiated velocity works for the
+controller; revisit if a clean raw joint state or a physical flexspline
+is required.
 
 #### 2.3 Electronics + state observability
 

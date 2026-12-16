@@ -114,14 +114,17 @@ flexspline.
   positions yields usable derivatives. It is not a planner — it does not
   change the shape of the motion, only renders it differentiable.
 - **Inverse-dynamics feedforward.** Evaluates the robot's dynamic model
-  at the reference — inertia, Coriolis/centripetal, gravity — and adds a
-  friction/load term. This is the block that carries the load, so the
-  feedback loops only have to correct model error. It is evaluated at the
-  reference, not at the measured state (the patent's desired motion).
-- **Friction / load observer.** Provides the friction term. Its defining
-  property is that it is allowed to adapt online: friction changes with
-  wear and temperature, so a time-invariant table is a starting point, not
-  the design.
+  at the reference — inertia, Coriolis/centripetal, gravity — and sums it
+  with the friction estimate from the friction observer to form the
+  desired transmission torque. This is the block that carries the load, so
+  the feedback loops only have to correct model error. It is evaluated at
+  the reference, not at the measured state (the patent's desired motion).
+- **Friction observer.** Produces the friction estimate that the
+  feedforward sums in — the observer estimates, the feedforward
+  aggregates, so the term is added exactly once. Its defining property is
+  that it is allowed to adapt online: friction changes with wear and
+  temperature, so a time-invariant table is a starting point, not the
+  design.
 - **Transmission-torque estimate.** Reconstructs the torque through the
   gearbox from the compliance model and the two encoders (motor and
   output). It is the servo's belief, computed with the servo's stiffness
@@ -206,7 +209,7 @@ Does not change:
 - The dynamic model source and its believed payload/inertials.
 - The compliance model used by the torque estimate, and how its
   parameters relate to the plant's identified stiffness.
-- The friction/load observer's adaptation law (the patent's GMS route).
+- The friction observer's adaptation law (the patent's GMS route).
 - How the motion-feedback gains are scaled by the inertia estimate.
 - The joint speed monitor's severity semantics in the fault layer.
 - The setpoint topic itself (the `servoj` analogue) and the motor-position
