@@ -1,9 +1,9 @@
 # Finding: rotor/link split-coupling instability (2026-12-16)
 
-> Status: **CONFIRMED FINDING — immediate fix chosen (2026-12-16):
-> symmetric old-old ordering; implementation pending.** The actuator
-> plugin's current rotor/link ordering is linearly unstable at the 10 kHz
-> world step on the light wrists; the plant's raw state is contaminated.
+> Status: **CONFIRMED FINDING — fixed (2026-12-16): symmetric old-old
+> ordering implemented; residual ε-smoothing chatter open.** The actuator
+> plugin's previous rotor/link ordering was linearly unstable at the 10 kHz
+> world step on the light wrists; the plant's raw state was contaminated.
 > The EMA-differentiated velocity and the nonlinear friction/stiction mask
 > it today, but it is a real plant-numerics bug and must be fixed before
 > the controller work relies on raw encoder data.
@@ -180,7 +180,7 @@ Removes the split entirely; DART's implicit spring/damping handles the
 stiffness. Multi-day restructuring; not required to fix this bug.
 
 **Decision (2026-12-16): use B — the symmetric old-old ordering — as the
-immediate fix.** It is the cheapest change (one ordering change, no
+immediate fix (implemented — see §8).** It is the cheapest change (one ordering change, no
 interface/config change), stable in every Octave case, and actually has
 a slightly cleaner decay than `mid` in the test. The predictor–corrector
 (A) and the monolithic option (C) stay documented as the more
@@ -259,6 +259,7 @@ numbers stay as above, and the servo holds/steps unchanged.
 - Test script: `octave/coupling_test/test_split_coupling.m` (new; no
   existing files changed).
 - Stability-margin sweep: `octave/coupling_test/stability_sweep.m`.
+- Post-fix residual probe: `octave/coupling_test/probe_zero_load.m`.
 - Current plugin code: `src/ur_plant_world/src/actuator_dynamics.cpp` —
   `StepJoint` (rotor RK4 with frozen link, called in the first loop of
   `PreUpdate`) and the resolved-torque loop (computes `tauFs`, friction,
@@ -271,3 +272,58 @@ numbers stay as above, and the servo holds/steps unchanged.
   states / the transmission-torque estimate).
 - 2026-12-15 Gazebo measurement (raw vs EMA velocity, wrist_3 std 1.64 /
   max 4.59 rad/s).
+
+## 8. Implementation and post-fix verification (2026-12-16)
+
+Implemented in `src/ur_plant_world/src/actuator_dynamics.cpp`:
+- the pre-read loop caches the start-of-tick rotor state (`thMOld`,
+  `wMOld`) after the `rotorInit` seeding;
+- the resolved-torque loop computes `φ`, `φ̇`, `τ_fs`, friction and
+  `τ_J` from those cached states instead of the post-`StepJoint`
+  `thM`/`wM` — both sides now see the same start-of-tick state;
+- comments in both loops reference this record and warn that the
+  cache/order must be preserved. The `l0` path is untouched.
+
+Gazebo verification (headless hold, same conditions as 2026-12-15):
+
+| joint | ECM velocity std before → after | max before → after | EMA std before → after |
+|---|---|---|---|
+| shoulder_pan | 1.01e-2 → 1.5e-4 | 1.99e-2 → 6.8e-4 | 1.01e-2 → 1.2e-4 |
+| wrist_1 | 3.89e-2 → 2.4e-2 | 1.45e-1 → 1.16e-1 | 5.2e-3 → 4.8e-3 |
+| wrist_2 | 6.50e-2 → 4.7e-2 | 3.12e-1 → 2.2e-1 | 8.2e-3 → 8.3e-3 |
+| wrist_3 | 1.64 → 0.92 | 4.59 → 1.23 | 9.4e-2 → 4.3e-2 |
+
+wrist_3 position max-step 4.59e-4 → 1.23e-4 rad. The `seq` coupling
+instability is gone (shoulder_pan is ~67× quieter), but wrist_3 still
+shows a bounded ~0.9 rad/s oscillation at ~Nyquist.
+
+### Residual after the fix
+
+`octave/coupling_test/probe_zero_load.m` (new; zero-gravity hold, exact
+plugin friction, `φ₀ = 1e-4` kick) reproduces the residual in Octave:
+
+| case | rms(w_j) late | τ_fs rms late | f_peak |
+|---|---|---|---|
+| old-old (`split`) | 0.875 rad/s | 1.81 Nm | 4985 Hz (Nyquist) |
+| `split`, `vs = 1e-3 / 1e-9` | 0.875 rad/s (unchanged) | 1.81 Nm | 4985 Hz |
+| `split`, friction off | 3.7e-19 | ~0 | — |
+| `split`, `eps = 1e-2` | 2.6e-3 rad/s | 6.0e-3 Nm | — |
+
+So the residual is **not** the coupling and not the stick threshold: it
+is the explicit Coulomb-smoothing slope `pC·tanh(ω/ε)` at `ε = 1e-3`
+(`pC/ε ≈ 2130 N·m·s/rad` at zero velocity) on the 2.576e-4 wrist link at
+the 10 kHz step — the "watch the ε = 1e-3 hunting" caveat in
+`plant_config.yaml`. The EMA filters the velocity that enters the
+friction, but at Nyquist the slope still exceeds the explicit stability
+limit. It matches the Gazebo numbers (0.92 rad/s, 2.4 Nm).
+
+Options for the residual (open):
+1. raise `eps` (e.g., `1e-2`; the old `0.05` workaround) — simplest,
+   departs from the Octave-parity `1e-3`;
+2. treat the friction damping semi-implicitly (linearise `tanh` about the
+   current velocity in the link step), keeping the `1e-3` form;
+3. accept for now — position amplitude is ~5e-5 rad, but `τ_fs`
+   oscillates ±2.4 Nm and the raw encoder stream carries it.
+
+Status: old-old coupling fix **done** (2026-12-16); the ε-smoothing
+residual is a separate open item.

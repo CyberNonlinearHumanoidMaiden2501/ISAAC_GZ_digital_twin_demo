@@ -95,8 +95,8 @@
   mid-step evaluation is stable (also the symmetric old-old ordering; the
   monolithic option removes the split). Fix chosen (2026-12-16): symmetric
   old-old ordering (cheapest; see the finding §5 for downsides and stability
-  margins); implementation pending — apply before the torque-feedback /
-  feedforward tuning. Record:
+  margins); implemented 2026-12-16 (finding §8); residual ε-smoothing chatter
+  open. Record:
   [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 - **Friction lives in the plugin in physical Nm**; the unitless URDF friction is
   neutralized while the plugin is active.
@@ -418,8 +418,8 @@ the same order as the 2026-12-15 raw `JointVelocity` jitter on wrist_3
 evaluation is stable in all cases; the symmetric old-old ordering is also
 stable; the monolithic option removes the split. Fix chosen (2026-12-16):
 symmetric old-old ordering (cheapest; see the finding §5 for downsides and
-stability margins); implementation pending — apply before the controller's
-torque-feedback / feedforward work. Full record:
+stability margins); implemented 2026-12-16 (finding §8); residual ε-smoothing
+chatter open. Full record:
 [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 
 #### Option — monolithic flexspline coupling (flexspline in DART)

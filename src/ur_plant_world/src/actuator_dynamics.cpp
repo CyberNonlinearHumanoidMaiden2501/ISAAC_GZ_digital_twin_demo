@@ -300,6 +300,10 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
   // l0 passthrough — gz_ros2_control is gone, so nothing else writes it.
   std::vector<double> cmd(joints_.size()), thJ(joints_.size()),
       wJ(joints_.size());
+  // Start-of-tick rotor state (old-old coupling). The resolved torque
+  // below must use this, not the post-StepJoint state — see the note in
+  // the resolved-torque loop and docs/finding_split_coupling_instability.md.
+  std::vector<double> thMOld(joints_.size()), wMOld(joints_.size());
   for (std::size_t i = 0; i < joints_.size(); ++i)
   {
     auto &j = joints_[i];
@@ -318,12 +322,20 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
       j.wM = j.N * wJ[i];
       j.rotorInit = true;
     }
+    thMOld[i] = j.thM;  // start-of-tick rotor state — the resolved
+    wMOld[i] = j.wM;    // torque is computed from this (old-old)
   }
 
   // One integration step per PreUpdate: the world runs at the PWM
   // switching frequency (10 kHz), so the plugin steps once per world
   // step (the earlier 1 kHz world + 10 internal sub-steps is gone). All
   // joints step, then the shared bus integrates.
+  // NOTE (2026-12-16): the resolved torque below is computed from the
+  // rotor state cached BEFORE this step (old-old ordering). The earlier
+  // ordering — rotor step first, then tau_fs from the NEW rotor + old
+  // link — was linearly unstable on the light wrists; see
+  // docs/finding_split_coupling_instability.md. Keep the cache/order
+  // when editing this function.
   double pTotal = 0.0;
   for (std::size_t i = 0; i < joints_.size(); ++i)
     if (joints_[i].model != "l0")
@@ -372,8 +384,13 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
       }
       continue;
     }
-    const double phi = j.thM / j.N - thJ[i];
-    const double phiDot = j.wM / j.N - wJ[i];
+    // Old-old coupling (2026-12-16 finding): use the START-of-tick rotor
+    // state, not the post-StepJoint one. Both the rotor (inside its RK4)
+    // and the link (here) then see the same start-of-tick state; the
+    // Gauss-Seidel new-rotor + old-link ordering was unstable on the
+    // light wrists (see docs/finding_split_coupling_instability.md).
+    const double phi = thMOld[i] / j.N - thJ[i];
+    const double phiDot = wMOld[i] / j.N - wJ[i];
     // Physical sanity guards: the flexspline is a stiff spring, and an
     // uncontrolled windup transient saturates the electrical stage — the
     // clamped values keep every quantity finite (a NaN torque would

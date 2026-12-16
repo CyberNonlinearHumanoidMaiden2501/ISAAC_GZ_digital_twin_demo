@@ -316,8 +316,9 @@ config fallbacks in `plant_config.yaml`):
   (obtained 2026-11-24). Detailed design: [`plan_stage2_realism.md`](plan_stage2_realism.md).
   **Open finding (2026-12-16):** the actuator plugin's rotor/link split
   coupling is linearly unstable on the light wrists (`octave/coupling_test/`);
-  fix chosen: symmetric old-old ordering (cheapest), implementation pending —
-  see [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
+  fix chosen and implemented (2026-12-16): symmetric old-old ordering
+  (cheapest); residual ε-smoothing chatter open — see
+  [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 - **Stage 3 (validation):** smoke test modeled on upstream `test_gz.py` (launch
   headless, move, assert topics) + fault-signature checks (jam → velocity zero +
   effort spike; dropout → stale stamps; derate → larger tracking error).
@@ -352,9 +353,9 @@ config fallbacks in `plant_config.yaml`):
   the plant state and raw encoder readings are contaminated. The
   predictor-corrector / mid-step evaluation is stable (the symmetric
   old-old ordering is also stable; the monolithic option removes the
-  split). Fix chosen (2026-12-16): symmetric old-old ordering (cheapest;
-  see the finding §5 for downsides and stability margins); implementation
-  pending — apply before the torque-feedback / feedforward work. Record:
+  split). Fix chosen and implemented (2026-12-16): symmetric old-old ordering
+  (cheapest; see the finding §5 for downsides/stability margins and §8 for
+  the post-fix residual); residual ε-smoothing chatter open. Record:
   [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 - PID/effort + current-loop tuning is empirical and happens in Stage 2 once the L2
   actuator exists; budget one tuning session; values will be refined against real
