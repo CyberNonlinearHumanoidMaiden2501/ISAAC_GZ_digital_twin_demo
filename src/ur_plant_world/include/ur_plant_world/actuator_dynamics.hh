@@ -67,6 +67,7 @@ struct JointActuator
   // physically still joint — stage-2 plan T6, 2026-12-03).
   double thJObs{0};
   double wJObs{0};
+  double tauObs{0};
   double thJPrev{0};
   bool thJInit{false};
   // --- direct effort override (gz topic; NaN = use the JTC command) ---

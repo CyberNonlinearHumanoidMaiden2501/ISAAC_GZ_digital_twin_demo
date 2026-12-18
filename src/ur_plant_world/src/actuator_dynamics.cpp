@@ -30,6 +30,7 @@
 #include <gz/sim/components/Joint.hh>
 #include <gz/sim/components/JointForceCmd.hh>
 #include <gz/sim/components/JointPosition.hh>
+#include <gz/sim/components/JointTransmittedWrench.hh>
 #include <gz/sim/components/JointType.hh>
 #include <gz/sim/components/Name.hh>
 #include <sdf/Element.hh>
@@ -254,8 +255,12 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
   {
     const auto *pos =
         _ecm.Component<gz::sim::components::JointPosition>(j.jointEntity);
+    const auto *wrch = 
+        _ecm.Component<gz::sim::components::JointTransmittedWrench>(j.jointEntity);
     if (pos && !pos->Data().empty())
       j.thJObs = pos->Data()[0];
+    if (wrch)
+      j.tauObs = wrch->Data().torque().z();
     if (!j.thJInit)
     {
       j.thJPrev = j.thJObs;
@@ -420,7 +425,7 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     double fric;
     if (std::abs(wJ[i]) < stictionVs_)
     {
-      fric = std::clamp(j.tauFs, -pCs, pCs);
+      fric = std::clamp(j.tauObs, -pCs, pCs);
     }
     else
     {
@@ -429,6 +434,12 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
                      std::exp(-(wJ[i] / stictionVs_) * (wJ[i] / stictionVs_));
       fric = stribeck * std::tanh(wJ[i] / j.eps) + j.pv * wJ[i];
     }
+    //if (std::abs(wJ[i]) == 0.0 && std::abs(j.tauObs) < j.pC) {
+    //  fric = j.tauObs;
+    //}
+    //else {
+    //  fric = j.pC + j.pv * wJ[i];
+    //}
     j.tauJ = j.tauFs - fric;
 
     // Never hand the physics a non-finite state: reset the joint and
