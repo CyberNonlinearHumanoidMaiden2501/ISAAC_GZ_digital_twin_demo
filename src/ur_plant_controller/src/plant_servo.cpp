@@ -79,7 +79,7 @@ struct JointFeedback
   std::atomic<double> velocity{0.0};
   std::atomic<double> effort{0.0};  // resolved joint torque (plugin /torque z)
   std::atomic<bool> fresh{false};
-  std::atomic<double> lastArrivalWall{0.0};  // steady_clock seconds
+  std::atomic<double> lastArrivalSim{0.0};  // node sim-clock seconds
 };
 
 /// One quintic segment; per-joint coefficient arrays (segment-local time).
@@ -174,11 +174,13 @@ public:
     }
 
     // --- control loop (500 Hz, sim clock) + controller_state (100 Hz) ---
-    loopTimer_ = create_wall_timer(
+    // create_timer (not create_wall_timer): the node clock follows /clock
+    // when use_sim_time is true, so the loop is paced by sim time.
+    loopTimer_ = create_timer(
         std::chrono::duration<double>(1.0 / updateRate_),
         [this] { Loop(); });
-    stateTimer_ = create_wall_timer(std::chrono::milliseconds(10),
-                                    [this] { PublishControllerState(); });
+    stateTimer_ = create_timer(std::chrono::milliseconds(10),
+                               [this] { PublishControllerState(); });
 
     RCLCPP_INFO(get_logger(), "plant_servo up: mode=%s rate=%.0f Hz",
                 servoMode_.c_str(), updateRate_);
@@ -289,11 +291,9 @@ private:
       return;
     fb_[j].position = _msg.data();
     fb_[j].fresh = true;
-    fb_[j].lastArrivalWall =
-        std::chrono::duration<double>(std::chrono::steady_clock::now()
-                                          .time_since_epoch())
-            .count();
-    TrackLatency(j);
+    const double nowSim = get_clock()->now().seconds();
+    fb_[j].lastArrivalSim = nowSim;
+    TrackLatency(j, nowSim);
   }
 
   void OnVelocity(const gz::msgs::Double &_msg,
@@ -313,18 +313,15 @@ private:
   }
 
   /// Inter-arrival statistics for the shoulder_pan position stream — the
-  /// evidence for the control-path hop-latency risk item (T2 gate).
-  void TrackLatency(int _j)
+  /// evidence for the control-path hop-latency risk item (T2 gate). Uses the
+  /// node sim clock, like the rest of the control path.
+  void TrackLatency(int _j, double _nowSim)
   {
     if (_j != 0)
       return;
-    const double nowWall =
-        std::chrono::duration<double>(std::chrono::steady_clock::now()
-                                          .time_since_epoch())
-            .count();
-    if (lastMsgWall_ > 0.0)
+    if (lastMsgSim_ > 0.0)
     {
-      const double dtMs = (nowWall - lastMsgWall_) * 1e3;
+      const double dtMs = (_nowSim - lastMsgSim_) * 1e3;
       if (latN_ == 0 || dtMs < latMin_)
         latMin_ = dtMs;
       if (dtMs > latMax_)
@@ -332,10 +329,10 @@ private:
       latSum_ += dtMs;
       ++latN_;
     }
-    lastMsgWall_ = nowWall;
-    if (lastLogWall_ == 0.0)
-      lastLogWall_ = nowWall;
-    if (nowWall - lastLogWall_ >= 10.0 && latN_ > 0)
+    lastMsgSim_ = _nowSim;
+    if (lastLogSim_ == 0.0)
+      lastLogSim_ = _nowSim;
+    if (_nowSim - lastLogSim_ >= 10.0 && latN_ > 0)
     {
       RCLCPP_INFO(get_logger(),
                   "gz hop (shoulder_pan position): min %.3f mean %.3f "
@@ -343,7 +340,7 @@ private:
                   latMin_, latSum_ / latN_, latMax_, latN_);
       latMin_ = latMax_ = latSum_ = 0.0;
       latN_ = 0;
-      lastLogWall_ = nowWall;
+      lastLogSim_ = _nowSim;
     }
   }
 
@@ -517,16 +514,13 @@ private:
   void Loop()
   {
     const rclcpp::Time now = get_clock()->now();
-    const double nowWall =
-        std::chrono::duration<double>(std::chrono::steady_clock::now()
-                                          .time_since_epoch())
-            .count();
+    const double nowSim = now.seconds();
 
-    // Staleness (wall clock — gz Double messages carry no stamp; the
-    // world pins RTF 1.0 so wall ≈ sim). Freeze on stale feedback.
+    // Staleness (sim clock — gz Double messages carry no stamp, so arrival
+    // is stamped with the node sim clock). Freeze on stale feedback.
     bool stale = false;
     for (const auto &f : fb_)
-      if (!f.fresh || nowWall - f.lastArrivalWall > stalenessTimeout_)
+      if (!f.fresh || nowSim - f.lastArrivalSim > stalenessTimeout_)
         stale = true;
     if (stale)
     {
@@ -753,9 +747,9 @@ private:
   rclcpp::TimerBase::SharedPtr loopTimer_;
   rclcpp::TimerBase::SharedPtr stateTimer_;
 
-  // hop-latency stats (shoulder_pan position stream)
-  double lastMsgWall_{0.0};
-  double lastLogWall_{0.0};
+  // hop-latency stats (shoulder_pan position stream, sim-time seconds)
+  double lastMsgSim_{0.0};
+  double lastLogSim_{0.0};
   double latMin_{0.0}, latMax_{0.0}, latSum_{0.0};
   int latN_{0};
 };

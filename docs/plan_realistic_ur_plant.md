@@ -1,8 +1,15 @@
 # Plan: Realistic UR Arm "Plant" in Gazebo (overlay packages `ur_plant_*`)
 
-> Status: DRAFT v2 — revised 2026-10-25 from hardware research
+> Status: active — originally drafted 2026-10-25 from hardware research
 > ([`ur_hardware_research.md`](ur_hardware_research.md), sources in [`sources/`](sources/README.md)).
-> Not yet executed.
+> Stages 0–1 complete; Stage 2 largely complete (Octave reference, L2 actuator
+> cascade, in-plant servo true fix, PID tuning). Current plant (2026-12-20):
+> all six joints on L2 at the 10 kHz world step (RTF 0.5), old-old coupling
+> fix implemented, stiction enabled with stick-phase friction based on the
+> true transmitted joint torque, current PID retuned and stable. Pending: the
+> proposed controller architecture
+> ([`controller_architecture.md`](controller_architecture.md)) and Stage 2
+> Step 3 (fault injection → sensors → thermal → README).
 > Scope: make the simulated UR robot arm behave like a real robot (motor dynamics,
 > friction, sensor noise, real-world faults) so it can serve as the "physical plant"
 > for a digital twin running in Isaac Sim.
@@ -108,9 +115,10 @@ workspace `install/setup.bash` currently chains their env hooks.
 
 ### 1. `ur_plant_world` — `worlds/ur_plant_world.sdf`
 
-- DART physics: `max_step_size=0.001`, `real_time_factor=1.0`, `real_time_update_rate=1000`.
+- DART physics: `max_step_size=0.0001`, `real_time_factor=0.5`, `real_time_update_rate=10000`
+  (10 kHz world step at the PWM switching frequency, RTF lowered from 1.0 on 2026-12-12).
 - Ground plane + sun; physics / user-commands / scene-broadcaster / contact systems.
-- Loads our two plugins: `actuator_dynamics` and `fault_injection`.
+- Loads `actuator_dynamics` (implemented); `fault_injection` is still pending (Stage 3).
 - Passed as an **absolute path** in launch to defeat the `GZ_SIM_RESOURCE_PATH`
   shadowing bug described above.
 
@@ -182,8 +190,8 @@ workspace `install/setup.bash` currently chains their env hooks.
 Full per-joint actuator cascade (**L2**, decided 2026-11-02): a PMSM electrical
 stage driving a two-mass flexspline model. The plugin keeps a per-joint **motor
 state** (rotor angle/velocity, phase current, bus voltage), integrates it at the
-world's 1 ms step, and applies the resulting joint-side torque to DART — DART
-never sees the stiff gear coupling, only the resolved torque.
+world's 0.1 ms (10 kHz) step, and applies the resulting joint-side torque to
+DART — DART never sees the stiff gear coupling, only the resolved torque.
 
 Actuator modeling levels (the ladder this component implements; `l1`/`l0` are
 config fallbacks in `plant_config.yaml`):
@@ -213,7 +221,10 @@ config fallbacks in `plant_config.yaml`):
   thesis UR5e identification — **extracted 2026-12-10: k₀ = 4.7e4 Nm/rad,
   k₂ = 1.8e10 Nm/rad³** ([L]; two-mass modes J1–3: 34.5/54.9 Hz).
 - **Friction in physical Nm lives here** — joint-side Coulomb/viscous (from
-  `plant_config.yaml`) plus motor-side velocity/load/temperature-dependent
+  `plant_config.yaml`) plus Stribeck stiction (re-enabled 2026-12-12; since
+  2026-12-18 the stick-phase friction balances the true transmitted joint
+  torque `JointTransmittedWrench.torque.z`, including gravity/external load,
+  clamped to ±ratio·pC) and motor-side velocity/load/temperature-dependent
   friction [L]; the unitless URDF `<dynamics friction>` is neutralized while
   the plugin is active (Stage 1's URDF values are interim).
 - **Saturation at the vendor joint torque ratings** (150/150/150/28/28/28 Nm)
@@ -261,13 +272,14 @@ config fallbacks in `plant_config.yaml`):
 
 | Topic | Meaning | Rate |
 |---|---|---|
-| `/joint_states` | clean sim truth (standard JSB topic) — for twin validation only, never for estimation | 500 Hz |
-| `/plant/joint_states` | noisy, quantized encoder data | 500 Hz |
+| `/joint_states` | clean sim truth (standard JSB topic), republished by `plant_servo` (position/velocity from the plugin, effort = resolved joint torque) — for twin validation only, never for estimation | 500 Hz |
+| `/plant/joint_states` | noisy, quantized encoder data (Stage 2 sensors stage, pending) | 500 Hz |
 | `/plant/ft_sensor/wrench` | TCP force-torque, ±50 N / ±10 Nm saturation, relative (zeroing) | 500 Hz |
 | `/plant/imu` | base 6-axis IMU with noise/bias | 500 Hz |
 | `/plant/tool_accel` | tool-flange accelerometer (linear only) | 500 Hz |
-| `/plant/actuator/<joint>/{motor_current, motor_velocity, bus_voltage, windup, torque}` | actuator motor-side state (plugin-published, bridged) — for the twin and for validation | world rate (10 kHz since 2026-12-10) |
-| `/joint_trajectory_controller/follow_joint_trajectory` | commanded trajectories | — |
+| `/plant/actuator/<joint>/{motor_current, motor_velocity, bus_voltage, windup, torque, joint_position, joint_velocity, transmitted_wrench}` | actuator/joint state (plugin-published, bridged) — for the twin and for validation | world rate (10 kHz since 2026-12-10) |
+| `/plant/actuator/<joint>/effort_command` | commanded joint torque (in-plant `plant_servo` PID output, bridged from `effort_override`) | 500 Hz |
+| `/scaled_joint_trajectory_controller/follow_joint_trajectory` | commanded trajectories (currently hosted by the in-plant `plant_servo`; to move to the driver-side JTC per `controller_architecture.md`) | — |
 
 ## Parameter grounding (UR5e defaults; per-model tables in `plant_config.yaml`)
 
@@ -314,11 +326,19 @@ config fallbacks in `plant_config.yaml`):
   in `plant_config.yaml`, source R/L/k_t/k_e from
   the Kollmorgen TBM2G datasheets, and the Gnad per-joint friction table
   (obtained 2026-11-24). Detailed design: [`plan_stage2_realism.md`](plan_stage2_realism.md).
-  **Open finding (2026-12-16):** the actuator plugin's rotor/link split
-  coupling is linearly unstable on the light wrists (`octave/coupling_test/`);
-  fix chosen and implemented (2026-12-16): symmetric old-old ordering
-  (cheapest); residual ε-smoothing chatter open — see
+  **Current state (2026-12-20):** the L2 cascade, in-plant `plant_servo`
+  true fix and PID tuning are implemented; stiction is enabled and (since
+  2026-12-18) bases its stick-phase friction on the true transmitted joint
+  torque; the current PID is stable and tracks trajectories without
+  tolerance violations. **Finding (2026-12-16, fixed):** the actuator
+  plugin's rotor/link split coupling was linearly unstable on the light
+  wrists (`octave/coupling_test/`); fixed with the symmetric old-old
+  ordering; residual ε-smoothing chatter open — see
   [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
+  **Pending:** the proposed robot-servo architecture
+  ([`controller_architecture.md`](controller_architecture.md)) replaces the
+  current JTC + joint-side PID; Step 3 (fault injection, sensors, thermal)
+  remains to be built.
 - **Stage 3 (validation):** smoke test modeled on upstream `test_gz.py` (launch
   headless, move, assert topics) + fault-signature checks (jam → velocity zero +
   effort spike; dropout → stale stamps; derate → larger tracking error).
@@ -341,25 +361,22 @@ config fallbacks in `plant_config.yaml`):
 
 ## Risks
 
-- **Rotor/link split coupling — OPEN FINDING (2026-12-16):** the actuator
-  plugin's current rotor/link ordering (rotor RK4 with the link frozen,
-  then `τ_fs` from the new rotor + old link) is linearly unstable at the
+- **Rotor/link split coupling — FIXED (2026-12-16):** the actuator
+  plugin's earlier rotor/link ordering (rotor RK4 with the link frozen,
+  then `τ_fs` from the new rotor + old link) was linearly unstable at the
   10 kHz step on the light wrists. Octave verification
   (`octave/coupling_test/test_split_coupling.m`): the bare wrist_3
-  linearised case grows without bound (NaN with the stiffening term), and
+  linearised case grew without bound (NaN with the stiffening term), and
   with the stiction model + a perturbation ~2.85 rad/s rms — the same
   order as the 2026-12-15 raw `JointVelocity` jitter (wrist_3 std 1.64 /
-  max 4.59 rad/s). The EMA-differentiated velocity hides it from the servo;
-  the plant state and raw encoder readings are contaminated. The
-  predictor-corrector / mid-step evaluation is stable (the symmetric
-  old-old ordering is also stable; the monolithic option removes the
-  split). Fix chosen and implemented (2026-12-16): symmetric old-old ordering
-  (cheapest; see the finding §5 for downsides/stability margins and §8 for
-  the post-fix residual); residual ε-smoothing chatter open. Record:
+  max 4.59 rad/s). The fix (2026-12-16) is the symmetric old-old ordering
+  (see the finding §5 for downsides/stability margins and §8 for the
+  post-fix residual); residual ε-smoothing chatter open. Record:
   [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
-- PID/effort + current-loop tuning is empirical and happens in Stage 2 once the L2
-  actuator exists; budget one tuning session; values will be refined against real
-  data later.
+- PID/effort + current-loop tuning is empirical; the current PID was retuned
+  2026-12-20 and is stable (no oscillation, no tolerance violations), but it
+  is a placeholder to be replaced by the torque-based servo in
+  [`controller_architecture.md`](controller_architecture.md).
 - Per-joint friction is now the Gnad 2026 table (UR5e mean of two robots — see
   open questions); the residual uncertainty is robot-to-robot spread and the
   asymmetric-Coulomb direction split — accepted as approximate for the twin.

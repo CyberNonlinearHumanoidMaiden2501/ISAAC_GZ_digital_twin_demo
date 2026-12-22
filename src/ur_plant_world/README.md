@@ -6,7 +6,7 @@ the workspace root).
 
 ## Worlds
 
-- `worlds/ur_plant_world.sdf` — pinned DART physics (0.1 ms step, RTF 1.0,
+- `worlds/ur_plant_world.sdf` — pinned DART physics (0.1 ms step, RTF 0.5,
   10 kHz update rate — the PWM switching frequency, 2026-12-10), ground
   plane + sun, plus the sensor systems the
   plant description needs (`gz-sim-imu-system`, `gz-sim-forcetorque-system`).
@@ -42,8 +42,9 @@ the workspace root).
   `ur_plant_description/config/plant_config.yaml` (found via the ament
   index); the URDF `<actuator_model>` element takes precedence over the
   yaml `model:` field. `l1` (two-mass, no electrical stage) and `l0`
-  (passthrough) remain config fallbacks; the three wrist joints run a
-  per-joint `model: l0` override (T6).
+  (passthrough) remain config fallbacks; all six joints run L2 (the wrists
+  returned to L2 on 2026-12-11; the per-joint `model:` override stays
+  available).
 
   Gazebo topics (10 kHz, under `/plant/actuator/`, bridged to ROS by
   `ur_plant_bringup/config/bridges.yaml`):
@@ -55,7 +56,7 @@ the workspace root).
   | `<joint>/windup` | Double | flexspline windup φ |
   | `<joint>/motor_velocity` | Double | rotor speed ω_m |
   | `<joint>/joint_position` | Double | joint-side position, ECM truth (true-fix T1) |
-  | `<joint>/joint_velocity` | Double | joint-side velocity, ECM truth (true-fix T1) |
+  | `<joint>/joint_velocity` | Double | joint-side velocity, EMA-differentiated from ECM position (T6.1) |
   | `bus_voltage` | Double | shared DC bus V_dc |
   | `<joint>/effort_override` (sub) | Double | commanded joint torque (servo PID) / open-loop hook — joint-side Nm; NaN = passthrough; bridged to ROS as `<joint>/effort_command` |
 
@@ -74,7 +75,8 @@ the workspace root).
   world rate (10 kHz since 2026-12-10) in
   every actuator model — the feedback the in-plant `plant_servo` node
   consumes. Originally verified at 1000 Hz, 2026-11-29.
-- **Done (T2, 2026-11-30):** `plant_servo` (in `ur_plant_bringup`) runs in
+- **Done (T2, 2026-11-30):** `plant_servo` (now in `ur_plant_controller` since
+  2026-12-14) runs in
   monitor mode alongside gz_ros2_control — debug `/plant/servo/joint_states`
   at 500 Hz (matches the JSB stream), `/plant/servo/controller_state` at
   100 Hz, NaN effort passthrough. Gate-verified; hop latency mean 1.0 ms.

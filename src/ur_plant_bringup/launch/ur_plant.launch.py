@@ -123,6 +123,7 @@ def generate_launch_description():
         name="rviz2",
         output="log",
         arguments=["-d", rviz_config_file],
+        parameters=[{"use_sim_time": True}],
         condition=IfCondition(LaunchConfiguration("launch_rviz")),
     )
 
@@ -191,7 +192,7 @@ def generate_launch_description():
         gz_sim,
         ros_gz_bridge_node,
         plant_servo_node,
-        #joint_state_relay,
+        joint_state_relay,
         rviz_node,
     ]
 

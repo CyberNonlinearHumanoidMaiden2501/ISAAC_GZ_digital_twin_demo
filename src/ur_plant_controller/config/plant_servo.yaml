@@ -12,7 +12,7 @@ plant_servo:
     update_rate: 500.0           # Hz, the real UR servo rate
     controller_name: scaled_joint_trajectory_controller
     ur_type: ur5e                # effort/velocity limits lookup in plant_config.yaml
-    staleness_timeout: 0.25      # s (wall clock; gz Double has no stamp)
+    staleness_timeout: 0.25      # s (sim clock; gz Double has no stamp)
     stopped_velocity_tolerance: 0.2
     goal_time: 0.0
     joints: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint,
@@ -31,9 +31,9 @@ plant_servo:
     # is capped at i * i_clamp Nm). The wrists tune against their l0
     # passthrough joints, J1-3 against the L2 cascade.
     gains:
-      shoulder_pan_joint: [6000.0, 600.0, 10.0, 1.0]
-      shoulder_lift_joint: [6000.0, 4000.0, 0.0, 1.0]
-      elbow_joint:         [6000.0, 4000.0, 0.0, 1.0]
-      wrist_1_joint:       [150.0, 50.0, 0.0, 1.0]
-      wrist_2_joint:       [100.0, 20.0, 0.0, 1.0]
-      wrist_3_joint:       [50.0, 5.0, 0.0, 1.0]
+      shoulder_pan_joint: [6000.0, 600.0, 60.0, 60.0]
+      shoulder_lift_joint: [6000.0, 2000.0, 60.0, 60.0]
+      elbow_joint:         [6000.0, 1000.0, 60.0, 60.0]
+      wrist_1_joint:       [500.0, 50.0, 0.0, 5.0]
+      wrist_2_joint:       [500.0, 50.0, 0.0, 5.0]
+      wrist_3_joint:       [500.0, 50.0, 0.0, 5.0]

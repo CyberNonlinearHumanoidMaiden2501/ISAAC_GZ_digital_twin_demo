@@ -3,22 +3,31 @@
 > Status: Step 1 (Octave reference model) COMPLETE 2026-11-25. Step 2
 > COMPLETE: 2.1–2.3 plugin (framework, L2 cascade, electronics +
 > observability) done 2026-11-25; the true fix (in-plant `plant_servo`
-> replacing gz_ros2_control) T1–T3 done 2026-11-29–12-02; **2.4 servo
-> tuning FINISHED 2026-12-06** (final gains in `plant_servo.yaml`). Next:
-> Step 3 (fault injection → sensors → thermal → README; ordering TBD).
-> Current plant state (2026-12-12): all six joints run the full L2
-> cascade at the 10 kHz world step — the long wrist-joint saga and its
-> fix are told separately in
-> [`wrist_joint_saga.md`](wrist_joint_saga.md). Session narratives:
-> [`handoff_2026-12-03.md`](handoff_2026-12-03.md),
-> [`handoff_2026-12-12.md`](handoff_2026-12-12.md).
+> replacing gz_ros2_control) T1–T3 done 2026-11-29–12-02; 2.4 PID tuning
+> done 2026-12-06 and retuned 2026-12-20. Pending: the proposed robot-servo
+> architecture in [`controller_architecture.md`](controller_architecture.md)
+> (not implemented yet — the current `plant_servo` is still the JTC +
+> joint-side 500 Hz PID) and Step 3 (fault injection → sensors → thermal →
+> README; ordering TBD).
+> Current plant state (2026-12-20): all six joints run the full L2
+> cascade at the 10 kHz world step (RTF 0.5) — the long wrist-joint saga
+> and its fix are told separately in
+> [`wrist_joint_saga.md`](wrist_joint_saga.md). The rotor/link
+> split-coupling fix is implemented (old-old ordering, 2026-12-16); residual
+> ε-smoothing chatter is open. Stiction is RE-ENABLED (2026-12-12); since
+> 2026-12-18 the stick-phase friction is based on the true transmitted joint
+> torque (`JointTransmittedWrench`), including external/gravity load. The
+> current PID was retuned (2026-12-20): the arm is stable, oscillation-free,
+> and tracks trajectories without tolerance violations.
+> Session narratives: [`handoff_2026-12-03.md`](handoff_2026-12-03.md),
+> [`handoff_2026-12-12.md`](handoff_2026-12-12.md),
+> [`handoff_2026-12-16_split_fix.md`](handoff_2026-12-16_split_fix.md).
 > Robot servo architecture (the servo/plant split; scope is the robot
 > servo below the `servoj` position stream):
 > [`controller_architecture.md`](controller_architecture.md).
-> Open finding (2026-12-16): the rotor/link split coupling is linearly
-> unstable on the light wrists — the current plugin ordering is verified
-> unstable in Octave; fix chosen: symmetric old-old ordering, implementation
-> pending. Record:
+> Finding (2026-12-16, fixed): the rotor/link split coupling was linearly
+> unstable on the light wrists; the symmetric old-old ordering is implemented
+> (finding §8); residual ε-smoothing chatter open. Record:
 > [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 > Parent plan: [`plan_realistic_ur_plant.md`](plan_realistic_ur_plant.md).
 > Preceding stage: [`plan_stage1_description.md`](plan_stage1_description.md)
@@ -36,7 +45,7 @@
 | Mechanical/electrical faults | `ur_plant_world` | `fault_injection.cpp` — `/plant/mechanical_faults` service: `gearbox_wear`, `joint_jam`, `brake_drag`, `torque_derate`, `payload_misconfig`, `collision_push`, `voltage_sag`, `joint_overheat` |
 | Sensor faults + noisy topics | `ur_plant_sensors` | `plant_sensors` node: `/plant/joint_states` (quantized, noisy, drifting encoders), FTS republish with zeroing service, tool accelerometer; `/plant/sensor_faults`: `encoder_fault`, `fts_zero_shift`, `imu_fault`, `comms_latency`; `SetFault.srv` + `inject_fault.py` CLI |
 | Thermal model | `ur_plant_world` | first-order duty-cycle → joint temperature; 80 °C warning, 85 °C shutdown, no auto-recovery |
-| Servo tuning | Step 2 | **DONE 2026-12-06** — one tuning session: the 500 Hz PID in `plant_servo.yaml` tuned against the Gazebo plant (final gains recorded in 2.4) |
+| Servo tuning | Step 2 | **DONE 2026-12-06, retuned 2026-12-20** — the 500 Hz PID in `plant_servo.yaml` tuned against the Gazebo plant (stable, oscillation-free, no tolerance violations); PID is being replaced by the `controller_architecture.md` servo |
 | Docs | `ur_plant_world` | README documenting every fault and its expected signature |
 
 ## Key design decisions already made
@@ -67,11 +76,21 @@
   the plugin torque now follows `two_mass.m` exactly — τ_fs = k₀φ + k₂φ³
   + d·φ̇ (the Maxwell bandwidth filter and the yield saturation are
   removed; `tau_fs_max` in the config is now vestigial, and the φ guards
-  ±0.5 rad are the only torque bound) — and the joint friction is the
-  Octave form pC·tanh(ω/ε) + pv·ω with ε = 1e-3 (the stiction/Stribeck
-  mechanism is disabled — its stick phase fought the joint-side PID
-  integral; the stick-slip analysis and the faithful re-enablement paths
-  live in [`handoff_2026-12-12.md`](handoff_2026-12-12.md)).
+  ±0.5 rad are the only torque bound) — and the kinetic joint friction is
+  the Octave form pC·tanh(ω/ε) + pv·ω with ε = 1e-3. **Stiction is
+  ENABLED** (re-enabled 2026-12-12 as step 0 of the controller work; the
+  earlier disable note and its stick-slip analysis remain in
+  [`handoff_2026-12-12.md`](handoff_2026-12-12.md)). In the stick band the
+  friction balances the **true transmitted joint torque** (ECM
+  `JointTransmittedWrench` torque.z — includes external/gravity load)
+  clamped to ±ratio·pC, instead of the flexspline torque alone
+  (2026-12-18, `d60126f`).
+- **Stiction friction uses total joint torque (decided 2026-12-18):** the
+  plugin reads the per-joint transmitted wrench from the ECM and uses
+  `torque.z` as the load the stick-phase static friction must balance.
+  This replaces the earlier `clamp(τ_fs, ±ratio·pC)` stick condition and
+  makes the joint hold correctly under external loads, not only under the
+  flexspline torque.
 - **Flexspline coupling — active path and documented option:** the plant
   keeps the plugin-side two-mass model (rotor integrated in the plugin,
   link in DART, spring torque exchanged at the 10 kHz step) with the
@@ -83,20 +102,17 @@
   flexspline as a compliant joint in DART (two bodies per joint, implicit
   spring/damping). Method, URDF/SDF examples and change list:
   [`monolithic_flexspline_option.md`](monolithic_flexspline_option.md).
-- **Rotor/link split coupling — OPEN FINDING (2026-12-16):** the current
-  plugin ordering (`StepJoint` rotor RK4 with the link frozen, then `τ_fs`
-  from the new rotor + old link — Gauss-Seidel) is linearly unstable at
-  the 10 kHz step: the Octave verification (`octave/coupling_test/`) shows
+- **Rotor/link split coupling — FIXED (2026-12-16):** the earlier plugin
+  ordering (`StepJoint` rotor RK4 with the link frozen, then `τ_fs` from
+  the new rotor + old link — Gauss-Seidel) was linearly unstable at the
+  10 kHz step: the Octave verification (`octave/coupling_test/`) showed
   unbounded growth on the bare wrist_3 (NaN with `k₂`), and with the
   stiction model + a perturbation ~2.85 rad/s rms — the same order as the
   2026-12-15 raw `JointVelocity` jitter (wrist_3 std 1.64 / max 4.59 rad/s).
-  The EMA-differentiated velocity hides it from the servo; the plant state
-  and the raw encoder readings are contaminated. Predictor-corrector /
-  mid-step evaluation is stable (also the symmetric old-old ordering; the
-  monolithic option removes the split). Fix chosen (2026-12-16): symmetric
-  old-old ordering (cheapest; see the finding §5 for downsides and stability
-  margins); implemented 2026-12-16 (finding §8); residual ε-smoothing chatter
-  open. Record:
+  Predictor-corrector / mid-step evaluation is stable (also the symmetric
+  old-old ordering; the monolithic option removes the split). Fix
+  implemented (2026-12-16): symmetric old-old ordering (finding §8);
+  residual ε-smoothing chatter open. Record:
   [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
 - **Friction lives in the plugin in physical Nm**; the unitless URDF friction is
   neutralized while the plugin is active.
@@ -214,7 +230,10 @@ UR5e.
   (visible on the joint encoder, absent from the motor encoder). The
   resonance ω_res = √(k·(J_m·N² + J_link)/(J_m·N²·J_link)) ≈ 54.9 Hz appears in
   both responses (J_link = 1.0, k = 4.7e4 — extracted 2026-12-10; the wrist
-  pair sits at ~345/359 Hz but the wrists run l0, so it is moot). This structural mode sits inside the 500 Hz sensor bandwidth
+  pair sits at ~345/359 Hz; the wrists run the full L2 cascade again since
+  2026-12-11, so this pair is active as well — see
+  [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md).
+  This structural mode sits inside the 500 Hz sensor bandwidth
   and the JTC PID bandwidth: residual vibration after moves, and a hard
   ceiling on achievable servo bandwidth — the research doc's
   "servo bandwidth: not published [NF]" emerges from this physics instead of
@@ -481,8 +500,8 @@ is required.
 
 #### 2.4 JTC servo tuning — guide (user-led session)
 
-**Result (2026-12-06): TUNING FINISHED.** Final gains (`plant_servo.yaml`,
-the in-plant `plant_servo` PID — see the true-fix section):
+**Result (2026-12-06): TUNING FINISHED** (historical record; retuned
+2026-12-20 — see note below). Gains from the 2.4 session:
 
 | joint | p | i | d | i_clamp |
 |---|---|---|---|---|
@@ -493,15 +512,27 @@ the in-plant `plant_servo` PID — see the true-fix section):
 | wrist_2 | 100 | 20 | 0 | 1 |
 | wrist_3 | 50 | 5 | 0 | 1 |
 
+**Status note (2026-12-20):** the table above is the historical 2026-12-06
+tuning record, not the current gains. `plant_servo.yaml` was retuned after
+the later plant changes (all-L2 wrists, extracted stiffness, ζ = 0.15,
+stiction re-enabled, transmitted-wrench stiction): the arm is stable,
+oscillation-free, and tracks trajectories smoothly without tolerance
+violations. The PID controller is itself going to be replaced by the
+torque-based servo in
+[`controller_architecture.md`](controller_architecture.md); the current
+gains live in [`plant_servo.yaml`](../src/ur_plant_controller/config/plant_servo.yaml)
+and this section is kept as the tuning record.
+
 Structural outcomes of the session: D-terms zeroed on the gravity-loaded
 and wrist joints (the velocity channel stays noisy on the light links);
 `i_clamp` reduced to 1 everywhere (the integral contribution is capped at
-i·i_clamp Nm — the windup bug recorded in the attribution section); the
-wrists tune against their `l0` passthrough joints, J1–3 against the L2
-cascade. The seed values and the session plan below are superseded but
-kept as the re-tuning guide. (The Octave co-validation below was not
-needed — the session tuned directly against Gazebo, which is what the
-guide always allowed.)
+i·i_clamp Nm — the windup bug recorded in the attribution section); at
+that time the wrists tuned against their `l0` passthrough joints (the
+wrists returned to L2 on 2026-12-11) and J1–3 against the L2 cascade. The
+seed values and the session plan below are superseded but kept as the
+re-tuning guide. (The Octave co-validation below was not needed — the
+session tuned directly against Gazebo, which is what the guide always
+allowed.)
 
 **Goal.** The documented acceptance band (no vendor spec exists [NF]):
 position step responses that look like a real servo at the 500 Hz loop.
@@ -639,10 +670,18 @@ ament_index_cpp, gz-transport (the control path); `ur_plant_description`
 
 Control loop:
 
-- 500 Hz timer on the **sim clock** (`use_sim_time: true`). The world pins
-  RTF 1.0, so sim time ≈ wall time; under load the loop slows WITH the
-  physics instead of fighting it. Never a wall timer — that would break
+- 500 Hz timer on the **sim clock** (`use_sim_time: true`). The world runs
+  at RTF 0.5 (since 2026-12-12); under load the loop slows WITH the physics
+  instead of fighting it. Never a wall timer — that would break
   determinism the moment RTF drops below 1.
+- **Fixed (2026-12-22):** `plant_servo.cpp` previously used
+  `create_wall_timer` (wall clock) for the 500 Hz loop and wall-clock
+  `steady_clock` timestamps for staleness, with comments assuming RTF 1.0
+  (at RTF 0.5 the 500 Hz wall timer fired at ~1000 Hz in sim time). It now
+  uses `create_timer` (node clock) for both timers and the node sim clock
+  for staleness and hop-latency intervals; the `rviz2` launch node also gets
+  `use_sim_time: True`, and the `joint_state_relay` node (sim-clock paced)
+  is enabled in the launch node list.
 - **Feedback (gz-transport, direct):** subscribe to the plugin's new
   `/plant/actuator/<joint>/joint_position` and `joint_velocity` topics
   (the world rate — 10 kHz since 2026-12-10, true ECM values — see item 2). This bypasses the ros_gz_bridge
@@ -669,8 +708,9 @@ Control loop:
   treats a non-NaN override as the command; the NaN passthrough stays for
   the 2.3 open-loop A/B validation.
 - **Staleness guard:** if plugin feedback stops (no fresh
-  `joint_position` for > 100 ms), freeze the last effort and warn — the
-  safety state machine stays deferred; this only prevents driving blind.
+  `joint_position` for > `staleness_timeout`, 0.25 s in the config), freeze
+  the last effort and warn — the safety state machine stays deferred; this
+  only prevents driving blind.
   The same freshness requirement gates goal acceptance: the servo does
   not accept a goal until it has seen at least one fresh sample for all
   six joints (the JTC-equivalent of waiting for initialized hardware).
@@ -826,9 +866,10 @@ verbatim (the standard JSB topic, 500 Hz, same fields).
   way it is a one-line config change (the partition was physics-neutral).
   Stiction and the raised URDF velocity limit stay — stiction holds the
   pose against the residual DART jitter on the light wrist inertias.
-  **Result (2026-12-06): TUNING FINISHED** — final gains in
-  `plant_servo.yaml` (see 2.4); the wrists run l0, J1–3 keep the 1e6
-  limits and the final overspeed switch + joint-side brake.
+  **Result (2026-12-06): TUNING FINISHED** — gains in `plant_servo.yaml`
+  (see 2.4); the wrists ran l0 at that time (returned to L2 2026-12-11),
+  J1–3 keep the 1e6 limits and the final overspeed switch + joint-side
+  brake (both drive-side protections were removed 2026-12-12).
 - **T5 (cleanup):** comments/READMEs; remove dead launch arguments;
   update 2.4's recording notes, the parent plan's topic contract
   (`joint_position`/`joint_velocity`, `controller_state` now servo-owned)
@@ -939,3 +980,15 @@ compatible with this path:
 5. File the upstream issue with the reproduction as a by-product.
 
 ### Step 3: TBD — fault injection → sensors → thermal → README (ordering TBD)
+
+### Controller architecture implementation — pending (2026-12-20)
+
+The robot-servo redesign in
+[`controller_architecture.md`](controller_architecture.md) (servoj 500 Hz
+position stream → reference filter → inverse dynamics + friction
+feedforward → transmission-torque estimate → torque feedback → motion
+feedback → motor torque reference) is **not implemented yet**. The current
+in-plant `plant_servo` is still the old JTC + joint-side 500 Hz PID (stable
+after the 2026-12-20 retune; to be replaced). Open implementation
+prerequisites recorded there: motor-position measurement, motor-torque
+command path, and the timer-clock bug above.
