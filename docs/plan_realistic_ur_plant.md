@@ -278,7 +278,7 @@ config fallbacks in `plant_config.yaml`):
 | `/plant/imu` | base 6-axis IMU with noise/bias | 500 Hz |
 | `/plant/tool_accel` | tool-flange accelerometer (linear only) | 500 Hz |
 | `/plant/actuator/<joint>/{motor_current, motor_velocity, bus_voltage, windup, torque, joint_position, joint_velocity, transmitted_wrench}` | actuator/joint state (plugin-published, bridged) — for the twin and for validation | world rate (10 kHz since 2026-12-10) |
-| `/plant/actuator/<joint>/effort_command` | commanded joint torque (in-plant `plant_servo` PID output, bridged from `effort_override`) | 500 Hz |
+| `/plant/actuator/<joint>/motor_torque_command` | commanded motor-shaft torque (in-plant `plant_servo` PID output reflected `/N`, bridged from `motor_torque_override`) | 500 Hz |
 | `/scaled_joint_trajectory_controller/follow_joint_trajectory` | commanded trajectories (currently hosted by the in-plant `plant_servo`; to move to the driver-side JTC per `controller_architecture.md`) | — |
 
 ## Parameter grounding (UR5e defaults; per-model tables in `plant_config.yaml`)

@@ -70,8 +70,9 @@ struct JointActuator
   double tauObs{0};
   double thJPrev{0};
   bool thJInit{false};
-  // --- direct effort override (gz topic; NaN = use the JTC command) ---
-  double effortOverride{std::numeric_limits<double>::quiet_NaN()};
+  // --- direct motor-torque override (gz topic, motor-shaft Nm; NaN =
+  //     fall back to the joint-side JointForceCmd reflected through N) ---
+  double motorTorqueOverride{std::numeric_limits<double>::quiet_NaN()};
   // --- linkage ---
   gz::sim::Entity jointEntity{gz::sim::kNullEntity};
   std::string name;
@@ -101,9 +102,9 @@ public:
   void PreUpdate(const gz::sim::UpdateInfo &_info,
                  gz::sim::EntityComponentManager &_ecm) override;
 
-  /// Per-joint effort override (gz topic; routed by topic name).
-  void OnEffortOverride(const gz::msgs::Double &_msg,
-                        const gz::transport::MessageInfo &_info);
+  /// Per-joint motor-torque override (gz topic; routed by topic name).
+  void OnMotorTorqueOverride(const gz::msgs::Double &_msg,
+                             const gz::transport::MessageInfo &_info);
 
 private:
   /// Load the per-joint actuator table from plant_config.yaml
@@ -111,9 +112,10 @@ private:
   bool LoadConfig(const std::string &_path);
 
   /// Advance one joint by one 100 us integration step (foc + inverter +
-  /// RK4) — the world step (10 kHz). Returns the electrical power drawn
-  /// by the joint (for the bus state).
-  double StepJoint(JointActuator &_j, double _tauJCmd, double _thJ,
+  /// RK4) — the world step (10 kHz). `_tauMCmd` is the motor-shaft torque
+  /// reference. Returns the electrical power drawn by the joint (for the
+  /// bus state).
+  double StepJoint(JointActuator &_j, double _tauMCmd, double _thJ,
                    double _wJ, BusState &_bus);
 
   /// One RK4 step of the electrical + rotor ODE (l2). State order:

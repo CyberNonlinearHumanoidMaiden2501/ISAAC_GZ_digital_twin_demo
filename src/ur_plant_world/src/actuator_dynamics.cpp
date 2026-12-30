@@ -115,8 +115,8 @@ void ActuatorDynamics::Configure(const gz::sim::Entity &_entity,
         node_.Advertise<gz::msgs::Double>(base + "/joint_position");
     j.pubJointVelocity =
         node_.Advertise<gz::msgs::Double>(base + "/joint_velocity");
-    node_.Subscribe(base + "/effort_override",
-        &ActuatorDynamics::OnEffortOverride, this);
+    node_.Subscribe(base + "/motor_torque_override",
+        &ActuatorDynamics::OnMotorTorqueOverride, this);
   }
 
   gzmsg << "ur_plant_world::ActuatorDynamics configured: actuator_model="
@@ -221,14 +221,14 @@ bool ActuatorDynamics::LoadConfig(const std::string &_path)
   return true;
 }
 
-void ActuatorDynamics::OnEffortOverride(const gz::msgs::Double &_msg,
+void ActuatorDynamics::OnMotorTorqueOverride(const gz::msgs::Double &_msg,
     const gz::transport::MessageInfo &_info)
 {
   for (auto &j : joints_)
   {
     if (_info.Topic() ==
-        std::string(kTopicPrefix) + j.name + "/effort_override")
-      j.effortOverride = _msg.data();  // NaN disables the override
+        std::string(kTopicPrefix) + j.name + "/motor_torque_override")
+      j.motorTorqueOverride = _msg.data();  // NaN disables the override
   }
 }
 
@@ -299,11 +299,13 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     return;  // passthrough: the command flows to the physics unchanged
   }
 
-  // Pre-read commands and DART state. The command is the servo's effort
-  // override (gz topic, NaN = passthrough to JointForceCmd); the
-  // JointForceCmd component read stays as the NaN fallback and for the
-  // l0 passthrough — gz_ros2_control is gone, so nothing else writes it.
-  std::vector<double> cmd(joints_.size()), thJ(joints_.size()),
+  // Pre-read commands and DART state. The command boundary is MOTOR-SHAFT
+  // torque: the servo publishes a motor torque reference on
+  // motor_torque_override (gz topic, motor Nm). A NaN override falls back
+  // to the joint-side JointForceCmd reflected through the gearbox (the
+  // component read stays for the NaN fallback; gz_ros2_control is gone, so
+  // nothing else writes it).
+  std::vector<double> cmdMotor(joints_.size()), thJ(joints_.size()),
       wJ(joints_.size());
   // Start-of-tick rotor state (old-old coupling). The resolved torque
   // below must use this, not the post-StepJoint state — see the note in
@@ -312,13 +314,14 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
   for (std::size_t i = 0; i < joints_.size(); ++i)
   {
     auto &j = joints_[i];
-    cmd[i] = 0.0;
+    double cmdJoint = 0.0;
     const auto *forceCmd =
         _ecm.Component<gz::sim::components::JointForceCmd>(j.jointEntity);
     if (forceCmd && !forceCmd->Data().empty())
-      cmd[i] = forceCmd->Data()[0];
-    if (!std::isnan(j.effortOverride))
-      cmd[i] = j.effortOverride;
+      cmdJoint = forceCmd->Data()[0];
+    cmdMotor[i] = std::isnan(j.motorTorqueOverride)
+                      ? cmdJoint / j.N  // joint-side fallback -> motor side
+                      : j.motorTorqueOverride;
     thJ[i] = j.thJObs;  // observed in the publish loop above
     wJ[i] = j.wJObs;    // differentiated true velocity (T6.1)
     if (!j.rotorInit && j.model != "l0")
@@ -344,7 +347,7 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
   double pTotal = 0.0;
   for (std::size_t i = 0; i < joints_.size(); ++i)
     if (joints_[i].model != "l0")
-      pTotal += StepJoint(joints_[i], cmd[i], thJ[i], wJ[i], bus_);
+      pTotal += StepJoint(joints_[i], cmdMotor[i], thJ[i], wJ[i], bus_);
   const double pSrc =
       std::max(0.0, bus_.Vsrc * (bus_.Vsrc - bus_.Vdc) / bus_.Rsrc);
   bus_.Vdc += (pSrc - pTotal) / bus_.Vdc / bus_.C * dt_;
@@ -357,13 +360,13 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     if (j.model == "l0")
     {
       // Per-joint l0 passthrough: no flexspline, no friction, no rotor
-      // state — the command goes straight to DART (Stage-1 behavior for
-      // this joint). No joint runs l0 today (the wrists returned to L2
-      // on 2026-12-11); the per-joint override stays available for A/B
-      // work. The joint-side state publishing above is shared by all
-      // models.
+      // state — the motor torque reference is reflected through an ideal
+      // gear and applied directly to DART (Stage-1 behavior for this
+      // joint). No joint runs l0 today (the wrists returned to L2 on
+      // 2026-12-11); the per-joint override stays available for A/B work.
+      // The joint-side state publishing above is shared by all models.
       j.tauFs = 0.0;
-      j.tauJ = cmd[i];
+      j.tauJ = cmdMotor[i] * j.N;
       _ecm.SetComponentData<gz::sim::components::JointForceCmd>(
           j.jointEntity, std::vector<double>{j.tauJ});
       gz::msgs::Vector3d cMsg;
@@ -383,8 +386,8 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
       j.pubMotorVelocity.Publish(vMsg);
       if (logNow)
       {
-        gzdbg << "actuator l0 passthrough: '" << j.name << "' cmd=" << cmd[i]
-              << " Nm\n";
+        gzdbg << "actuator l0 passthrough: '" << j.name
+              << "' motor_cmd=" << cmdMotor[i] << " Nm\n";
         lastLogSimTime_ = simTime;
       }
       continue;
@@ -501,7 +504,7 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
 
     if (logNow)
     {
-      gzdbg << "actuator: '" << j.name << "' cmd=" << cmd[i]
+      gzdbg << "actuator: '" << j.name << "' motor_cmd=" << cmdMotor[i]
             << " Nm -> tau_fs=" << j.tauFs << " tau_j=" << j.tauJ
             << " i_q=" << j.iq << " windup=" << phi << " rad\n";
     }
@@ -513,13 +516,12 @@ void ActuatorDynamics::PreUpdate(const gz::sim::UpdateInfo &_info,
     lastLogSimTime_ = simTime;
 }
 
-double ActuatorDynamics::StepJoint(JointActuator &j, double _tauJCmd,
+double ActuatorDynamics::StepJoint(JointActuator &j, double _tauMCmd,
     double _thJ, double _wJ, BusState &_bus)
 {
-  // Motor torque reference: joint effort reflected through the gearbox,
-  // plus the motor-side friction feedforward (zero in the current config).
-  const double tauMStar =
-      _tauJCmd / j.N + (j.pCM * std::tanh(j.wM / j.eps) + j.pvM * j.wM);
+  // Motor-shaft torque reference: the controller's command is already on
+  // the motor side (no gearbox reflection or friction feedforward here).
+  const double tauMStar = _tauMCmd;
 
   if (actuatorModel_ == "l1")
   {

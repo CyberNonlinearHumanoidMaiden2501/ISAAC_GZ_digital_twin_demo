@@ -216,3 +216,61 @@ Does not change:
   measurement the servo needs.
 
 Each of these is a plan/implementation decision, not an architecture one.
+
+## 10. Implementation to-dos (recorded 2026-12-22)
+
+Decisions still open before the servo node is built:
+
+- **Q1 — Node split, action ownership, and the setpoint stream.** Decide
+  whether the existing `FollowJointTrajectory` action + quintic spline +
+  tolerances stays in a distinct driver-side JTC node that emits the 500 Hz
+  position-only `servoj` stream, or whether one process hosts both the
+  driver-side JTC and the servo behind an internal boundary. Define the
+  `servoj` analogue topic name and contract (positions only, 500 Hz, sim
+  clock). The action name
+  `/scaled_joint_trajectory_controller/follow_joint_trajectory` must stay
+  compatible with existing clients (`joint_step.py`, `example_move.py`,
+  `test_gz.py`).
+- **Q3 — Prerequisites.**
+  - **gz-transport resubscribe watchdog (open):** the servo starts before
+    the robot model spawns; gz-transport subscriptions created before their
+    publishers exist can silently fail to connect for a random subset of
+    joints. Port the per-joint `Unsubscribe` + `Subscribe` retry watchdog
+    for still-`!fresh` joints (present on the `monolithic-coupling` branch,
+    not on `main`).
+  - **Residual wrist Coulomb chatter (open):** current plant still shows a
+    Nyquist sign-flip oscillation on `wrist_3` (raw ECM velocity std
+    ≈0.87 rad/s, τ_J ≈±4.5 Nm, position ≈5e-5 rad; `eps = 1e-2` tested — no
+    effect). It contaminates the raw encoder positions used by the
+    transmission-torque estimate (`k₀·φ` Nm scale). Decide: fix the plant
+    friction law (semi-implicit Coulomb / stick-state hysteresis — mechanics
+    recorded in the finding) or accept and filter it in the servo estimate.
+    See
+    [`finding_split_coupling_instability.md`](finding_split_coupling_instability.md)
+    §8 "Re-check 2026-12-22" and "Fix mechanics".
+  - **Sensor model (new prerequisite, 2026-12-22):** implement the
+    measurement layer the servo consumes — dual encoders (joint/output and
+    motor positions with quantization, noise, bias drift), respective
+    velocities, plus current, bus-voltage and temperature sensing. The
+    plugin currently exports clean `joint_position`/`joint_velocity`,
+    `motor_velocity`, `motor_current` (ADC + bias) and `bus_voltage`;
+    `motor_position` and encoder noise/quantization are missing, and the
+    thermal/temperature model is not built yet. Also decide where the
+    encoder model lives (plugin vs `ur_plant_sensors`) and which topics the
+    servo reads (noisy measurement stream) vs. clean ground truth
+    (`/joint_states`, twin validation only).
+  - *(Resolved 2026-12-22: the servo/action timers and staleness use the
+    sim clock; `motor_torque_override` motor-shaft command boundary is
+    implemented; PID backup reflected `/N`.)*
+- **Q4 — Servo model beliefs and dynamic-model implementation.** Decide
+  whether the servo's inverse-dynamics / friction / compliance models start
+  from plant-config truth (URDF inertials, Gnad friction, k₀/k₂) or from a
+  separate belief table with deliberate identification errors (as the
+  plugin's `id_err` does for R/L/Kt). Choose the dynamics implementation:
+  Pinocchio (not installed), KDL (`orocos_kdl`/`kdl_parser` already
+  available in Jazzy), or a hand-rolled URDF/config model.
+- **Q2 — Command boundary (resolved 2026-12-22).** The actuator plugin now
+  takes a motor-shaft torque reference on
+  `/plant/actuator/<joint>/motor_torque_override`; the PID backup converts
+  its joint-side torque with `/N` before publishing. The new servo must
+  publish its motor torque reference in the same units/topic.

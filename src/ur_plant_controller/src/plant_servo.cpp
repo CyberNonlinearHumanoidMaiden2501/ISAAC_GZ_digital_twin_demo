@@ -6,9 +6,12 @@
 //
 //   FollowJointTrajectory action (same name/type as the old scaled JTC)
 //     -> quintic spline interpolation
-//     -> 500 Hz PID (yaml gains; `ros2 param reload` re-reads them)
-//     -> /plant/actuator/<joint>/effort_override (gz; the plugin's
-//        override-wins command input)
+//     -> 500 Hz PID (joint-side torque, yaml gains; `ros2 param reload`
+//        re-reads them)
+//     -> motor torque command = joint torque / N (gear ratio from
+//        plant_config.yaml actuator.joints.<joint>.N)
+//     -> /plant/actuator/<joint>/motor_torque_override (gz; the plugin's
+//        motor-shaft torque command input)
 //     -> actuator plugin (FOC + flexspline + friction) -> DART
 //
 // Ground-truth /joint_states is republished from the plugin's
@@ -16,13 +19,14 @@
 //
 // servo_mode:
 //   monitor — full feedback path live, PID runs internally, but
-//     effort_override carries NaN (plugin passthrough — the JTC still
-//     drives the arm) and every owned topic is published under
-//     /plant/servo/ (debug names) so nothing collides with the live
-//     gz_ros2_control stack. The action server is NOT created — the old
-//     JTC owns that name.
-//   active  — effort_override carries the PID output, the action server
-//     binds the real names (T3: after gz_ros2_control is deleted).
+//     motor_torque_override carries NaN (plugin falls back to the
+//     JointForceCmd passthrough — the JTC still drives the arm) and every
+//     owned topic is published under /plant/servo/ (debug names) so
+//     nothing collides with the live gz_ros2_control stack. The action
+//     server is NOT created — the old JTC owns that name.
+//   active  — motor_torque_override carries the PID motor torque command,
+//     the action server binds the real names (T3: after gz_ros2_control is
+//     deleted).
 //
 // TODO (T3 pin list, docs/plan_stage2_realism.md open items):
 //   - cancel/preempt result codes: verify against the JTC 4.42.1 source.
@@ -189,26 +193,39 @@ public:
 private:
   bool IsMonitor() const { return servoMode_ == "monitor"; }
 
-  /// Effort/velocity limits from ur_plant_description's plant_config.yaml
-  /// (models.<ur_type> table). Fallback: UR5e vendor values.
+  /// Effort/velocity limits and gear ratios from ur_plant_description's
+  /// plant_config.yaml (models.<ur_type> table; actuator.joints.<joint>.N).
+  /// Fallback: UR5e vendor values and N = 101.
   void LoadLimits()
   {
     const std::vector<double> fallbackEffort{150, 150, 150, 28, 28, 28};
     const std::vector<double> fallbackVel{3.1416, 3.1416, 3.1416,
                                           3.1416, 3.1416, 3.1416};
     std::vector<double> effort = fallbackEffort, vel = fallbackVel;
+    std::vector<double> gear(kNumJoints, 101.0);
     try
     {
       const std::string path =
           ament_index_cpp::get_package_share_directory("ur_plant_description") +
           "/config/plant_config.yaml";
-      const YAML::Node n = YAML::LoadFile(path)["models"][urType_];
+      const YAML::Node root = YAML::LoadFile(path);
+      const YAML::Node n = root["models"][urType_];
       if (n)
       {
         if (n["effort_limits"] && n["effort_limits"].size() == kNumJoints)
           effort = n["effort_limits"].as<std::vector<double>>();
         if (n["velocity_limits"] && n["velocity_limits"].size() == kNumJoints)
           vel = n["velocity_limits"].as<std::vector<double>>();
+      }
+      const YAML::Node aj = root["actuator"]["joints"];
+      if (aj)
+      {
+        for (std::size_t j = 0; j < kNumJoints; ++j)
+        {
+          const YAML::Node jn = aj[joints_[j]];
+          if (jn && jn["N"])
+            gear[j] = jn["N"].as<double>();
+        }
       }
     }
     catch (const std::exception &e)
@@ -221,6 +238,7 @@ private:
     {
       cfg_[j].effortLimit = effort[j];
       cfg_[j].velocityLimit = vel[j];
+      cfg_[j].gearRatio = gear[j];
     }
   }
 
@@ -250,14 +268,14 @@ private:
     }
   }
 
-  /// gz-transport: effort_override out, joint state + torque in.
+  /// gz-transport: motor_torque_override out, joint state + torque in.
   void ConnectGz()
   {
     for (std::size_t j = 0; j < kNumJoints; ++j)
     {
       const std::string base = std::string(kActuatorPrefix) + joints_[j];
-      pubEffort_[j] = gzNode_.Advertise<gz::msgs::Double>(
-          base + "/effort_override");
+      pubMotorTorque_[j] = gzNode_.Advertise<gz::msgs::Double>(
+          base + "/motor_torque_override");
       gzNode_.Subscribe(base + "/joint_position", &PlantServo::OnPosition,
                         this);
       gzNode_.Subscribe(base + "/joint_velocity", &PlantServo::OnVelocity,
@@ -560,8 +578,9 @@ private:
       qDes = holdPos_;
     }
 
-    // PID per joint.
-    std::array<double, kNumJoints> tau{};
+    // PID per joint (joint-side torque), then reflect through the gearbox:
+    // the actuator plugin's command boundary is motor-shaft torque (Nm).
+    std::array<double, kNumJoints> tauJoint{}, tauMotor{};
     for (std::size_t j = 0; j < kNumJoints; ++j)
     {
       const double q = fb_[j].position;
@@ -569,21 +588,22 @@ private:
       const double e = qDes[j] - q;
       iState_[j] = std::clamp(iState_[j] + e / updateRate_,
                               -cfg_[j].iClamp, cfg_[j].iClamp);
-      tau[j] = std::clamp(cfg_[j].p * e + cfg_[j].i * iState_[j] +
-                              cfg_[j].d * (dqDes[j] - dq),
-                          -cfg_[j].effortLimit, cfg_[j].effortLimit);
+      tauJoint[j] = std::clamp(cfg_[j].p * e + cfg_[j].i * iState_[j] +
+                                   cfg_[j].d * (dqDes[j] - dq),
+                               -cfg_[j].effortLimit, cfg_[j].effortLimit);
+      tauMotor[j] = tauJoint[j] / cfg_[j].gearRatio;
       lastActual_[j] = q;
     }
     lastDesired_ = qDes;
     lastDesiredVel_ = dqDes;
-    lastTau_ = tau;
+    lastMotorTorque_ = tauMotor;
 
-    // Effort out: NaN in monitor mode (plugin passthrough).
+    // Motor torque command out: NaN in monitor mode (plugin fallback).
     for (std::size_t j = 0; j < kNumJoints; ++j)
     {
       gz::msgs::Double msg;
-      msg.set_data(IsMonitor() ? kNaN : tau[j]);
-      pubEffort_[j].Publish(msg);
+      msg.set_data(IsMonitor() ? kNaN : tauMotor[j]);
+      pubMotorTorque_[j].Publish(msg);
     }
 
     // Goal bookkeeping.
@@ -694,7 +714,7 @@ private:
       msg.feedback.velocities.push_back(fb_[j].velocity);
       msg.error.positions.push_back(lastDesired_[j] - lastActual_[j]);
       msg.error.velocities.push_back(lastDesiredVel_[j] - fb_[j].velocity);
-      msg.output.effort.push_back(lastTau_[j]);
+      msg.output.effort.push_back(lastMotorTorque_[j]);
     }
     pubCtrlState_->publish(msg);
   }
@@ -706,6 +726,7 @@ private:
     double p{0}, i{0}, d{0}, iClamp{0};
     double trajTol{0.2}, goalTol{0.1};
     double effortLimit{150.0}, velocityLimit{3.1416};
+    double gearRatio{101.0};
   };
 
   // parameters
@@ -722,7 +743,7 @@ private:
 
   // gz-transport control path
   gz::transport::Node gzNode_;
-  std::array<gz::transport::Node::Publisher, kNumJoints> pubEffort_;
+  std::array<gz::transport::Node::Publisher, kNumJoints> pubMotorTorque_;
   std::array<JointFeedback, kNumJoints> fb_;
 
   // control state
@@ -731,7 +752,7 @@ private:
   std::array<double, kNumJoints> lastDesired_{};
   std::array<double, kNumJoints> lastDesiredVel_{};
   std::array<double, kNumJoints> lastActual_{};
-  std::array<double, kNumJoints> lastTau_{};
+  std::array<double, kNumJoints> lastMotorTorque_{};
   bool holdInit_{false};
 
   // trajectory state

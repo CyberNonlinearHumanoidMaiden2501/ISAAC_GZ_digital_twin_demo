@@ -256,43 +256,44 @@
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
-# Commanded effort (the servo's PID output, published on the gz-side
-# effort_override topics that drive the actuator plugin). GZ_TO_ROS —
-# the bridge subscribes alongside the plugin; the control path itself
-# is unchanged (multicast). Named effort_command on the ROS side to
-# distinguish the command from the internal override hook.
-- ros_topic_name: "/plant/actuator/shoulder_pan_joint/effort_command"
-  gz_topic_name: "/plant/actuator/shoulder_pan_joint/effort_override"
+# Commanded motor torque (the servo's PID output, reflected through the
+# gearbox and published on the gz-side motor_torque_override topics that
+# drive the actuator plugin). GZ_TO_ROS — the bridge subscribes alongside
+# the plugin; the control path itself is unchanged (multicast). Named
+# motor_torque_command on the ROS side to distinguish the command from
+# the internal override hook.
+- ros_topic_name: "/plant/actuator/shoulder_pan_joint/motor_torque_command"
+  gz_topic_name: "/plant/actuator/shoulder_pan_joint/motor_torque_override"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
-- ros_topic_name: "/plant/actuator/shoulder_lift_joint/effort_command"
-  gz_topic_name: "/plant/actuator/shoulder_lift_joint/effort_override"
+- ros_topic_name: "/plant/actuator/shoulder_lift_joint/motor_torque_command"
+  gz_topic_name: "/plant/actuator/shoulder_lift_joint/motor_torque_override"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
-- ros_topic_name: "/plant/actuator/elbow_joint/effort_command"
-  gz_topic_name: "/plant/actuator/elbow_joint/effort_override"
+- ros_topic_name: "/plant/actuator/elbow_joint/motor_torque_command"
+  gz_topic_name: "/plant/actuator/elbow_joint/motor_torque_override"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
-- ros_topic_name: "/plant/actuator/wrist_1_joint/effort_command"
-  gz_topic_name: "/plant/actuator/wrist_1_joint/effort_override"
+- ros_topic_name: "/plant/actuator/wrist_1_joint/motor_torque_command"
+  gz_topic_name: "/plant/actuator/wrist_1_joint/motor_torque_override"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
-- ros_topic_name: "/plant/actuator/wrist_2_joint/effort_command"
-  gz_topic_name: "/plant/actuator/wrist_2_joint/effort_override"
+- ros_topic_name: "/plant/actuator/wrist_2_joint/motor_torque_command"
+  gz_topic_name: "/plant/actuator/wrist_2_joint/motor_torque_override"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS
 
-- ros_topic_name: "/plant/actuator/wrist_3_joint/effort_command"
-  gz_topic_name: "/plant/actuator/wrist_3_joint/effort_override"
+- ros_topic_name: "/plant/actuator/wrist_3_joint/motor_torque_command"
+  gz_topic_name: "/plant/actuator/wrist_3_joint/motor_torque_override"
   ros_type_name: "std_msgs/msg/Float64"
   gz_type_name: "gz.msgs.Double"
   direction: GZ_TO_ROS

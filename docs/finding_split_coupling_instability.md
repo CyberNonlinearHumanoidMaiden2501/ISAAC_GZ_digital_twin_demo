@@ -325,5 +325,80 @@ Options for the residual (open):
 3. accept for now — position amplitude is ~5e-5 rad, but `τ_fs`
    oscillates ±2.4 Nm and the raw encoder stream carries it.
 
-Status: old-old coupling fix **done** (2026-12-16); the ε-smoothing
-residual is a separate open item.
+Status: old-old coupling fix **done** (2026-12-16); the residual chatter
+is a separate open item.
+
+### Re-check 2026-12-22 (after transmitted-wrench stiction + PID retune)
+
+Current plant (`d60126f` stiction uses `JointTransmittedWrench.torque.z`;
+PID retuned 2026-12-20), clean single-instance headless hold capture:
+
+| quantity | measured |
+|---|---|
+| wrist_3 raw ECM `JointVelocity` | std 0.865, max 0.869 rad/s |
+| pattern | sign flips every 0.1 ms step (~5 kHz sim, Nyquist) |
+| EMA `joint_velocity` | std 0.041, max 0.045 rad/s |
+| wrist_3 position | std 5.5e-5 rad, per-step max 8.7e-5 rad |
+| `torque.z` (τ_J) | std 4.48 Nm |
+| `transmitted_wrench.torque.z` | ≈ 4.48 Nm constant |
+
+So the residual is **still present** and essentially unchanged from the
+2026-12-16 measurement (0.92 rad/s / 2.4 Nm; now 0.865 rad/s / 4.5 Nm).
+
+Sensitivity checks in the same Gazebo hold:
+- `eps = 1e-2`: **no change** (raw wrist_3 std 0.864 rad/s) — the ε slope
+  is not driving this residual under the current law (`w_obs ≈ ±0.04 >
+  vs = 0.01`, so `tanh(ω/ε)` is saturated away from zero).
+- `vs = 0.1`: **worse** (1.21 rad/s).
+- friction off (Octave probe): decays to 3.7e-19.
+
+Conclusion: raising `eps` is not a fix (and breaks Octave parity); the
+remaining chatter is the discrete Coulomb sign relay at Nyquist under the
+explicit link step. To remove it, treat the Coulomb friction semi-implicitly
+or add stick-state hysteresis; otherwise accept it (position ~5e-5 rad) and
+filter it out of the servo's transmission-torque estimate.
+
+### Fix mechanics: semi-implicit friction and stick-state hysteresis
+
+**Why the explicit form chatters.** Every 0.1 ms step the plugin evaluates
+friction from the current velocity (`tanh(w_obs/eps)` or the stick-band
+`clamp(tauObs)`), forms `τ_J = τ_fs − fric`, and DART integrates the link
+with that constant torque for the whole step. On the very light wrist link
+(`J_l ≈ 2.576e-4 kg·m²`) the EMA velocity alternates sign at Nyquist, so
+the Coulomb friction flips sign every tick; each constant-torque step
+overshoots, the sign flips again, and the Nyquist limit cycle sustains
+itself.
+
+**Semi-implicit friction.** Instead of evaluating friction only at the
+start of the step, linearize it about the start velocity and treat the
+slope implicitly:
+
+    F(w_{k+1}) ≈ F(w_k) + b·(w_{k+1} − w_k),   b = dF/dw
+
+(for `tanh`, `b = pC/eps · sech²(w/eps)`). Substituting into the link
+update moves the slope to the left-hand side:
+
+    w_{k+1} = (J·w_k + dt·(τ_ext − F_k + b·w_k)) / (J + dt·b)
+
+The slope becomes implicit damping and cannot overshoot for any `b` — even
+the large `pC/eps` near zero — so the Nyquist mode is damped. The sharp
+Coulomb sign itself has its derivative concentrated at zero, so it is
+usually paired with a stick state.
+
+**Stick-state hysteresis.** A genuine two-state friction model with memory
+instead of a stateless threshold:
+
+- **Stuck:** relative velocity is held at zero (constraint or strong
+  implicit damping), and friction takes whatever value within ±pCs is
+  needed to cancel the net applied torque.
+- **Breakaway → sliding:** leave stuck only when the required torque
+  exceeds the breakaway limit (and/or a small threshold); then apply
+  Coulomb + Stribeck + viscous in the velocity direction.
+- **Re-stick:** return to stuck only when velocity falls into a small band
+  and the torque can be held — with separate breakaway/re-stick thresholds
+  (hysteresis) so it does not chatter around zero.
+
+The current `|w_obs| < vs` branch is not a true stick state: it has no
+memory, does not pin the link velocity, and uses the EMA velocity which
+still alternates sign; hence the sign relay persists. Changing `eps` does
+not help because the velocity never sits in the small-`eps` region.

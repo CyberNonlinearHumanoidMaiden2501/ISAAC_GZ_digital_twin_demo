@@ -11,8 +11,9 @@ find_package(ament_cmake REQUIRED)
 find_package(ur_plant_description REQUIRED)
 
 # plant_servo — the robot-side servo: position setpoints in, motor torque
-# reference out. Gazebo transport carries the control path (effort_override
-# out, joint state in); gz deps are resolved via the vendor prefixes
+# reference out. Gazebo transport carries the control path
+# (motor_torque_override out, joint state in); gz deps are resolved via the
+# vendor prefixes
 # (template pattern, like ur_plant_world).
 find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)

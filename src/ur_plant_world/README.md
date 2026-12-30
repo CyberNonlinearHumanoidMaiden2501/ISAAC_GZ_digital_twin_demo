@@ -58,7 +58,7 @@ the workspace root).
   | `<joint>/joint_position` | Double | joint-side position, ECM truth (true-fix T1) |
   | `<joint>/joint_velocity` | Double | joint-side velocity, EMA-differentiated from ECM position (T6.1) |
   | `bus_voltage` | Double | shared DC bus V_dc |
-  | `<joint>/effort_override` (sub) | Double | commanded joint torque (servo PID) / open-loop hook — joint-side Nm; NaN = passthrough; bridged to ROS as `<joint>/effort_command` |
+  | `<joint>/motor_torque_override` (sub) | Double | commanded **motor-shaft** torque (servo output, Nm) / open-loop hook — NaN = fall back to `JointForceCmd` (joint-side, reflected `/N`); `l0` applies the motor command through an ideal gear (`* N`); bridged to ROS as `<joint>/motor_torque_command` |
 
 - `fault_injection` — **planned, not yet implemented** (Stage 2, step 3):
   mechanical/electrical faults (`gearbox_wear`, `joint_jam`, `brake_drag`,

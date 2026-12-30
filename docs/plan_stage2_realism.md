@@ -478,7 +478,9 @@ is required.
   **Result (2026-11-25): PASSED with two documented deferrals.** Topics
   publish and bridge (25 gz topics at 1 kHz → ROS). A direct
   `/plant/actuator/<joint>/effort_override` (gz.msgs.Double, joint-side Nm,
-  NaN = JTC command) was added as the open-loop validation hook, and the
+  NaN = JTC command) was added as the open-loop validation hook (superseded
+  2026-12-22 by the motor-shaft `motor_torque_override` command input, see
+  the true-fix control path below), and the
   static equivalence map was verified EXACT at two operating points: stall
   (0.15 Nm override → i_q = τ_j*/N/Kt̂ = 0.014262, τ_fs = τ_j* exactly,
   windup = τ_fs/k₀) and motion (15 Nm → i_q 1.441 = predicted, τ_fs =
@@ -640,8 +642,9 @@ execution and holding alike:
 
     example_move.py / joint_step.py / test_gz.py / MoveIt
         → plant_servo  (FollowJointTrajectory action, SAME name and type)
-        → spline interpolation → 500 Hz PID (yaml gains)
-        → /plant/actuator/<joint>/effort_override  (gz topics)
+        → spline interpolation → 500 Hz PID (yaml gains, joint-side torque)
+        → motor torque command = PID torque / N (gear ratio)
+        → /plant/actuator/<joint>/motor_torque_override  (gz topics)
         → actuator plugin (FOC + flexspline + friction)
         → DART
 
@@ -701,12 +704,19 @@ Control loop:
   and there is no differentiation noise. `i_clamp` stays below the vendor
   ratings; `effort_limit` comes from `plant_config.yaml`
   `models.<ur_type>.effort_limits` (150/150/150/28/28/28 Nm on ur5e).
-- **Output:** publish the six effort setpoints on the existing
-  `/plant/actuator/<joint>/effort_override` gz topics at 500 Hz — at all
-  times, trajectory execution and holding alike (idle = hold the current
-  setpoint, like a real servo). The plugin's override-wins logic already
-  treats a non-NaN override as the command; the NaN passthrough stays for
-  the 2.3 open-loop A/B validation.
+- **Output (motor-torque command, 2026-12-22):** the PID produces
+  joint-side torque (clamped to the joint effort limits), which is reflected
+  through the gearbox (`τ_m* = τ* / N`; `N` read from `plant_config.yaml`
+  `actuator.joints.<joint>.N`, fallback 101) and published at 500 Hz on
+  `/plant/actuator/<joint>/motor_torque_override` (gz, motor-shaft Nm) — at
+  all times, trajectory execution and holding alike (idle = hold the current
+  setpoint, like a real servo). The actuator plugin takes this motor torque
+  reference directly (`τ_m* → i_q* = τ_m*/K̂_t`; the earlier joint-side
+  division by `N` and motor-friction feedforward are gone from the plugin).
+  The plugin's override-wins logic treats a non-NaN override as the command;
+  a NaN override falls back to the joint-side `JointForceCmd` reflected
+  `/N` (A/B validation). The ROS-side bridge exposes the command as
+  `/plant/actuator/<joint>/motor_torque_command`.
 - **Staleness guard:** if plugin feedback stops (no fresh
   `joint_position` for > `staleness_timeout`, 0.25 s in the config), freeze
   the last effort and warn — the safety state machine stays deferred; this
@@ -920,10 +930,11 @@ Decisions taken in this review (recorded; adjust if a client contradicts):
   an alias is trivial to add if a tool needs it.
 - **`initial_joint_controller` launch argument stays declared as a no-op**
   (the servo always starts in hold mode); existing callers keep working.
-- **Commanded-effort ROS topic:** bridged GZ_TO_ROS as
-  `/plant/actuator/<joint>/effort_command` (2026-12-01) — the servo's
-  PID output is visible to the twin for validation; the gz-side
-  `effort_override` topics remain the control path.
+- **Commanded motor-torque ROS topic:** bridged GZ_TO_ROS as
+  `/plant/actuator/<joint>/motor_torque_command` (renamed 2026-12-22 from
+  `effort_command`) — the servo's motor-shaft torque command is visible to
+  the twin for validation; the gz-side `motor_torque_override` topics are
+  the control path.
 
 Recorded optional feature (2026-12-01, not required for the twin):
 
